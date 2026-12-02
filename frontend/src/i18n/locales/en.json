@@ -214,7 +214,8 @@
         "pctHeight": "% screen height",
         "ms": "ms",
         "s": "s",
-        "pct": "%"
+        "pct": "%",
+        "count": "points"
       },
       "fields": {
         "target_animated_diameter_pct": {
@@ -264,6 +265,10 @@
         "reward_duration_ms": {
           "label": "Reward animation duration",
           "description": "Display time of the green check after a successful measurement."
+        },
+        "test_point_count": {
+          "label": "Number of test points",
+          "description": "Randomly placed targets used to measure accuracy after calibration."
         },
         "reward_sound": {
           "label": "Reward sound",
@@ -348,7 +353,58 @@
     "reviewDone": "Done",
     "skipPoint": "Skip this point",
     "stop": "Stop",
-    "notEnoughPoints": "Only {count} point(s) succeeded: at least {min} are needed. The previous calibration was kept."
+    "notEnoughPoints": "Only {count} point(s) succeeded: at least {min} are needed. The previous calibration was kept.",
+    "test": "Test calibration",
+    "activeCalibration": "Active calibration: {date}",
+    "noActiveCalibration": "No calibration saved for this user.",
+    "testReviewTitle": "Test result",
+    "testReviewHint": "Cyan dots: gaze corrected by the calibration. Amber circle: gaze median and dispersion (stability). Red line: error to the target (accuracy). Under each target: error and time to fixation.",
+    "hideDetails": "Hide details",
+    "showDetails": "Show details",
+    "testThisCalibration": "Test this calibration",
+    "testAgain": "Test again",
+    "skipped": "skipped",
+    "testNoPoint": "No point succeeded during the test: nothing was saved.",
+    "loadCalibrationError": "Could not load the calibration to test.",
+    "saveError": "Error while saving. Please try again.",
+    "metrics": {
+      "accuracy": "Accuracy",
+      "accuracyHelp": "Median distance between corrected gaze and target (measured during a test). Smaller = better.",
+      "stability": "Stability",
+      "stabilityHelp": "Gaze dispersion during measurement: diameter of the circle holding half of the samples. Smaller = steadier.",
+      "timeToFixation": "Time to fixation",
+      "timeToFixationHelp": "Median time between the target arriving and the first detected fixation. In brackets: change between the 1st and 2nd half of the points (+ = slower, possible sign of tiredness).",
+      "timeToComplete": "Time per point",
+      "fitResidual": "Fit",
+      "points": "Points completed"
+    }
+  },
+  "calibrationHistory": {
+    "loading": "Loading…",
+    "loadError": "Failed to load calibration history",
+    "date": "Date",
+    "lastTestAccuracy": "Accuracy (last test)",
+    "active": "active",
+    "legacy": "legacy",
+    "legacyHelp": "Calibration saved before history existed: no raw samples or timings.",
+    "testsCount": "tests: {count}",
+    "use": "Use",
+    "details": "Details",
+    "hide": "Hide",
+    "delete": "Delete",
+    "screen": "Screen",
+    "export": "Export (JSON)",
+    "point": "Point",
+    "attempts": "Attempts",
+    "offset": "Raw offset",
+    "samples": "Samples",
+    "tests": "Tests",
+    "noTests": "No test for this calibration.",
+    "maxError": "Max error",
+    "deleteConfirm": "Delete this calibration and its tests?",
+    "deleteActiveConfirm": "This calibration is active. Delete it (with its tests)? The most recent remaining one will become active.",
+    "deleteTestConfirm": "Delete this test?",
+    "metricsHelp": "Distances in % of screen height (and pixels). Accuracy: median gaze/target error during a test. Stability: gaze dispersion during measurement. Time to fixation: delay before the gaze lands on the target (in brackets, change during the session). Fit: remaining error on the calibration points themselves (optimistic compared to a test)."
   },
   "communicate": {
     "speechToText": "Intelligent Eye Communication",

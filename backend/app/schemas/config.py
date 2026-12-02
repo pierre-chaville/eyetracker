@@ -28,6 +28,7 @@ class CalibrationConfig(BaseModel):
     inattention_change_s: float = Field(5.0, ge=1, le=60)
     skip_offer_delay_s: float = Field(17.0, ge=3, le=120)
     reward_duration_ms: int = Field(800, ge=200, le=5000)
+    test_point_count: int = Field(5, ge=3, le=15)
     reward_sound: bool = True
     show_debug_overlay: bool = False
 

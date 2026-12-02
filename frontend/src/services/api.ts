@@ -1,6 +1,9 @@
 import axios from 'axios'
 
 import type {
+  CalibrationDetail,
+  CalibrationSummary,
+  CalibrationTestRead,
   CaregiverRead,
   ChoicesResponse,
   KeyboardLayoutRead,
@@ -97,6 +100,36 @@ export const calibrationAPI = {
       '/calibration/process',
       calibrationData,
     )
+    return response.data
+  },
+
+  async listForUser(userId: number): Promise<CalibrationSummary[]> {
+    const response = await apiClient.get<CalibrationSummary[]>(`/users/${userId}/calibrations`)
+    return response.data
+  },
+
+  async get(calibrationId: number): Promise<CalibrationDetail> {
+    const response = await apiClient.get<CalibrationDetail>(`/calibrations/${calibrationId}`)
+    return response.data
+  },
+
+  async activate(calibrationId: number): Promise<CalibrationDetail> {
+    const response = await apiClient.post<CalibrationDetail>(`/calibrations/${calibrationId}/activate`)
+    return response.data
+  },
+
+  async delete(calibrationId: number): Promise<MessageResponse> {
+    const response = await apiClient.delete<MessageResponse>(`/calibrations/${calibrationId}`)
+    return response.data
+  },
+
+  async createTest(calibrationId: number, testData: Record<string, unknown>): Promise<CalibrationTestRead> {
+    const response = await apiClient.post<CalibrationTestRead>(`/calibrations/${calibrationId}/tests`, testData)
+    return response.data
+  },
+
+  async deleteTest(testId: number): Promise<MessageResponse> {
+    const response = await apiClient.delete<MessageResponse>(`/calibration-tests/${testId}`)
     return response.data
   },
 }

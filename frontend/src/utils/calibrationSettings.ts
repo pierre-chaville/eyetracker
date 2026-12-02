@@ -34,6 +34,8 @@ export interface CalibrationSettings {
   skip_offer_delay_s: number
   /** Duration of the reward animation (ms) */
   reward_duration_ms: number
+  /** Number of random targets in an accuracy test */
+  test_point_count: number
   /** Play a sound when a point is completed */
   reward_sound: boolean
   /** Show detection zone and raw gaze during calibration (caregiver/debug) */
@@ -53,6 +55,7 @@ export const DEFAULT_CALIBRATION_SETTINGS: CalibrationSettings = {
   inattention_change_s: 5,
   skip_offer_delay_s: 17,
   reward_duration_ms: 800,
+  test_point_count: 5,
   reward_sound: true,
   show_debug_overlay: false,
 }
@@ -67,7 +70,7 @@ export type BooleanCalibrationKey = {
 
 export interface CalibrationFieldSpec {
   key: NumericCalibrationKey
-  unit: 'pctHeight' | 'ms' | 's' | 'pct'
+  unit: 'pctHeight' | 'ms' | 's' | 'pct' | 'count'
   min: number
   max: number
   step: number
@@ -87,6 +90,7 @@ export const CALIBRATION_FIELDS: CalibrationFieldSpec[] = [
   { key: 'inattention_change_s', unit: 's', min: 1, max: 60, step: 0.5 },
   { key: 'skip_offer_delay_s', unit: 's', min: 3, max: 120, step: 1 },
   { key: 'reward_duration_ms', unit: 'ms', min: 200, max: 5000, step: 50 },
+  { key: 'test_point_count', unit: 'count', min: 3, max: 15, step: 1 },
 ]
 
 export const CALIBRATION_BOOLEAN_FIELDS: BooleanCalibrationKey[] = ['reward_sound', 'show_debug_overlay']

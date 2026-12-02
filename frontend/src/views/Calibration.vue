@@ -2,12 +2,12 @@
   <div
     :class="[
       'min-h-screen relative overflow-hidden',
-      isCalibrating ? 'bg-slate-900' : 'bg-gray-50 dark:bg-gray-900',
+      isRunning ? 'bg-slate-900' : 'bg-gray-50 dark:bg-gray-900',
     ]"
   >
-    <!-- Header (hidden during calibration) -->
-    <header 
-      v-if="!isCalibrating"
+    <!-- Header (hidden during calibration / test) -->
+    <header
+      v-if="!isRunning && !review"
       class="bg-white dark:bg-gray-800 shadow-lg z-10 relative border-b border-gray-200 dark:border-gray-700"
     >
       <div class="px-4 sm:px-6 lg:px-8 py-4">
@@ -21,48 +21,70 @@
     </header>
 
     <!-- Calibration Area -->
-    <div :class="['relative w-full', isCalibrating ? 'h-screen' : 'h-[calc(100vh-80px)]']">
-      <!-- Start Button (Initial State) -->
+    <div :class="['relative w-full', isRunning || review ? 'h-screen' : 'h-[calc(100vh-80px)]']">
+      <!-- Start screen -->
       <div
-        v-if="!isCalibrating"
-        class="absolute inset-0 flex items-center justify-center"
+        v-if="!isRunning && !review"
+        class="absolute inset-0 flex flex-col items-center justify-center gap-4 px-4"
       >
-        <button
-          @click="startCalibration"
-          :disabled="!isConnected || !selectedUser"
-          :class="[
-            'px-12 py-6 rounded-xl font-semibold text-xl transition-all duration-200',
-            !isConnected || !selectedUser
-              ? 'bg-gray-400 dark:bg-gray-600 text-gray-200 cursor-not-allowed'
-              : 'bg-primary-600 hover:bg-primary-700 text-white shadow-lg hover:shadow-xl'
-          ]"
-        >
-          {{ $t('calibration.start') }}
-        </button>
-        <div v-if="!isConnected" class="absolute top-1/2 left-1/2 -translate-x-1/2 translate-y-20 text-red-600 dark:text-red-400 text-sm">
+        <div class="flex flex-wrap items-center justify-center gap-4">
+          <button
+            @click="startRun('calibration')"
+            :disabled="!canStart"
+            :class="[
+              'px-12 py-6 rounded-xl font-semibold text-xl transition-all duration-200',
+              !canStart
+                ? 'bg-gray-400 dark:bg-gray-600 text-gray-200 cursor-not-allowed'
+                : 'bg-primary-600 hover:bg-primary-700 text-white shadow-lg hover:shadow-xl'
+            ]"
+          >
+            {{ $t('calibration.start') }}
+          </button>
+          <button
+            @click="startRun('test')"
+            :disabled="!canStart || !activeCalibration"
+            :class="[
+              'px-10 py-6 rounded-xl font-semibold text-xl transition-all duration-200 border-2',
+              !canStart || !activeCalibration
+                ? 'border-gray-300 dark:border-gray-600 text-gray-400 dark:text-gray-500 cursor-not-allowed'
+                : 'border-primary-600 text-primary-700 dark:text-primary-300 hover:bg-primary-50 dark:hover:bg-primary-900/30'
+            ]"
+          >
+            {{ $t('calibration.test') }}
+          </button>
+        </div>
+
+        <p v-if="activeCalibration" class="text-sm text-gray-600 dark:text-gray-400 text-center">
+          {{ $t('calibration.activeCalibration', { date: formatDate(activeCalibration.created_at, locale) }) }}
+          <template v-if="activeCalibration.last_test?.metrics">
+            · {{ $t('calibration.metrics.accuracy') }} {{ formatDistance(activeCalibration.last_test.metrics.accuracy_median_px, activeCalibration.last_test.metrics.accuracy_median_pct) }}
+          </template>
+        </p>
+        <p v-else-if="selectedUser" class="text-sm text-gray-500 dark:text-gray-400">
+          {{ $t('calibration.noActiveCalibration') }}
+        </p>
+
+        <div v-if="!isConnected" class="text-red-600 dark:text-red-400 text-sm">
           {{ $t('calibration.notConnected') }}
         </div>
-        <div v-if="!selectedUser" class="absolute top-1/2 left-1/2 -translate-x-1/2 translate-y-20 text-red-600 dark:text-red-400 text-sm">
+        <div v-if="!selectedUser" class="text-red-600 dark:text-red-400 text-sm">
           {{ $t('calibration.noUserSelected') }}
         </div>
-        <div
-          v-if="statusMessage"
-          class="absolute top-1/2 left-1/2 -translate-x-1/2 translate-y-28 max-w-lg text-center text-amber-700 dark:text-amber-300 text-sm"
-        >
+        <div v-if="statusMessage" class="max-w-lg text-center text-amber-700 dark:text-amber-300 text-sm">
           {{ statusMessage }}
         </div>
       </div>
 
-      <!-- Calibration target (flower attractor → shrinking disk + donut → reward) -->
-      <template v-if="isCalibrating && currentPosition !== null">
-        <!-- Caregiver/debug: detection zone around the TRUE target + raw gaze -->
+      <!-- Target (flower attractor → shrinking disk + donut → reward) -->
+      <template v-if="isRunning && currentPosition !== null">
+        <!-- Caregiver/debug: detection zone around the TRUE target + gaze used for detection -->
         <template v-if="settings.show_debug_overlay">
           <div
             v-if="phase !== 'travel'"
             class="absolute rounded-full border-2 border-dashed border-blue-400/70 bg-blue-400/5 -translate-x-1/2 -translate-y-1/2 pointer-events-none z-40"
             :style="{
-              left: `${calibrationPositions[currentPosition].x}px`,
-              top: `${calibrationPositions[currentPosition].y}px`,
+              left: `${runPositions[currentPosition].x}px`,
+              top: `${runPositions[currentPosition].y}px`,
               width: `${pixelSizes.detectionRadius * 2}px`,
               height: `${pixelSizes.detectionRadius * 2}px`,
             }"
@@ -73,7 +95,7 @@
             :style="{ left: `${debugGaze.x}px`, top: `${debugGaze.y}px` }"
           />
           <div class="absolute top-3 left-3 text-xs text-slate-300 font-mono pointer-events-none z-[45]">
-            {{ currentPosition + 1 }}/{{ calibrationPositions.length }} · {{ phase }} · {{ calibrationData.length }} ✓
+            {{ runMode }} · {{ currentPosition + 1 }}/{{ runPositions.length }} · {{ phase }} · {{ completedCount }} ✓
           </div>
         </template>
 
@@ -114,52 +136,142 @@
         </div>
       </template>
 
-      <!-- Post-calibration review: targets, raw gaze dots, spread circles (geometric median ± median distance) -->
+      <!-- Saving -->
       <div
-        v-if="calibrationReviewVisible"
+        v-if="saving"
+        class="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900"
+      >
+        <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-white"></div>
+      </div>
+
+      <!-- Review after a calibration or a test -->
+      <div
+        v-if="review"
         class="fixed inset-0 z-[60] bg-gray-950/92 pointer-events-none"
       >
-        <div class="pointer-events-auto absolute top-4 left-0 right-0 text-center px-4 z-[70]">
-          <p class="text-white text-lg font-semibold">{{ $t('calibration.reviewTitle') }}</p>
-          <p class="text-gray-300 text-sm mt-2 max-w-xl mx-auto">{{ $t('calibration.reviewHint') }}</p>
-          <button
-            type="button"
-            @click="dismissCalibrationReview"
-            class="mt-5 px-8 py-3 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold shadow-lg touch-manipulation"
-          >
-            {{ $t('calibration.reviewDone') }}
-          </button>
-        </div>
+        <!-- Gaze samples, spread circles, error lines, targets -->
+        <svg class="absolute inset-0 w-full h-full pointer-events-none z-[15]">
+          <template v-for="(p, idx) in review.points" :key="`l-${idx}`">
+            <line
+              v-if="review.mode === 'test' && p.center"
+              :x1="p.center.x"
+              :y1="p.center.y"
+              :x2="p.targetX"
+              :y2="p.targetY"
+              stroke="#f87171"
+              stroke-width="2"
+              stroke-dasharray="6 4"
+            />
+          </template>
+        </svg>
         <div class="absolute inset-0 pointer-events-none">
-          <template v-for="(pair, idx) in calibrationReviewPairs" :key="idx">
-            <!-- Raw gaze samples -->
+          <template v-for="(p, idx) in review.points" :key="idx">
             <div
-              v-for="(s, si) in pair.raw.samplesData"
+              v-for="(s, si) in p.samples"
               :key="`s-${idx}-${si}`"
               class="absolute w-2 h-2 rounded-full bg-cyan-400/85 -translate-x-1/2 -translate-y-1/2 z-[10]"
               :style="{ left: `${s.x}px`, top: `${s.y}px` }"
             />
-            <!-- Circle: center = geometric median gaze, diameter = 2 × median distance (precision) -->
+            <!-- Circle: center = geometric median gaze, diameter = 2 × median distance (stability) -->
             <div
+              v-if="p.center"
               class="absolute rounded-full border-2 border-amber-400/95 bg-amber-400/[0.12] -translate-x-1/2 -translate-y-1/2 z-[20] box-border"
-              :style="reviewCircleStyle(pair.processed)"
+              :style="{
+                left: `${p.center.x}px`,
+                top: `${p.center.y}px`,
+                width: `${Math.max(p.spread ?? 0, MIN_REVIEW_CIRCLE_PX)}px`,
+                height: `${Math.max(p.spread ?? 0, MIN_REVIEW_CIRCLE_PX)}px`,
+              }"
             />
-            <!-- Calibration target: crosshair (circle = median gaze + spread) -->
+            <!-- Target: crosshair (grey when skipped) -->
             <div
               class="absolute z-[30] -translate-x-1/2 -translate-y-1/2 w-0 h-0"
-              :style="{ left: `${pair.processed.targetX}px`, top: `${pair.processed.targetY}px` }"
+              :style="{ left: `${p.targetX}px`, top: `${p.targetY}px` }"
             >
               <div
-                class="absolute left-1/2 top-1/2 h-9 w-px -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_3px_rgba(0,0,0,0.9)]"
+                :class="['absolute left-1/2 top-1/2 h-9 w-px -translate-x-1/2 -translate-y-1/2 rounded-full shadow-[0_0_3px_rgba(0,0,0,0.9)]', p.skipped ? 'bg-gray-500' : 'bg-white']"
               />
               <div
-                class="absolute left-1/2 top-1/2 w-9 h-px -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_0_3px_rgba(0,0,0,0.9)]"
+                :class="['absolute left-1/2 top-1/2 w-9 h-px -translate-x-1/2 -translate-y-1/2 rounded-full shadow-[0_0_3px_rgba(0,0,0,0.9)]', p.skipped ? 'bg-gray-500' : 'bg-white']"
               />
+              <div class="absolute left-3 top-3 whitespace-nowrap text-[11px] font-mono text-gray-300">
+                <template v-if="p.skipped">{{ $t('calibration.skipped') }}</template>
+                <template v-else>
+                  <span v-if="review.mode === 'test' && p.errorPx != null" class="text-red-300">Δ {{ Math.round(p.errorPx) }} px · </span>
+                  {{ formatDuration(p.timeToFixationMs) }}
+                </template>
+              </div>
             </div>
           </template>
         </div>
-      </div>
 
+        <!-- Panel -->
+        <div class="pointer-events-auto absolute top-4 left-1/2 -translate-x-1/2 w-[min(46rem,calc(100%-2rem))] z-[70] rounded-2xl bg-gray-900/90 border border-gray-700 shadow-2xl px-5 py-4 text-center">
+          <div class="flex items-center justify-between gap-3">
+            <p class="text-white text-lg font-semibold">
+              {{ review.mode === 'test' ? $t('calibration.testReviewTitle') : $t('calibration.reviewTitle') }}
+            </p>
+            <button
+              type="button"
+              @click="reviewPanelExpanded = !reviewPanelExpanded"
+              class="text-xs text-gray-400 hover:text-white underline"
+            >
+              {{ reviewPanelExpanded ? $t('calibration.hideDetails') : $t('calibration.showDetails') }}
+            </button>
+          </div>
+
+          <template v-if="reviewPanelExpanded">
+            <div v-if="review.metrics" class="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2 text-left">
+              <div v-if="review.mode === 'test'" class="rounded-lg bg-gray-800 px-3 py-2">
+                <div class="text-[11px] uppercase tracking-wide text-gray-400">{{ $t('calibration.metrics.accuracy') }}</div>
+                <div class="text-white font-semibold">{{ formatDistance(review.metrics.accuracy_median_px, review.metrics.accuracy_median_pct) }}</div>
+              </div>
+              <div v-else class="rounded-lg bg-gray-800 px-3 py-2">
+                <div class="text-[11px] uppercase tracking-wide text-gray-400">{{ $t('calibration.metrics.fitResidual') }}</div>
+                <div class="text-white font-semibold">{{ formatDistance(review.metrics.fit_residual_median_px, review.metrics.fit_residual_median_pct) }}</div>
+              </div>
+              <div class="rounded-lg bg-gray-800 px-3 py-2">
+                <div class="text-[11px] uppercase tracking-wide text-gray-400">{{ $t('calibration.metrics.stability') }}</div>
+                <div class="text-white font-semibold">{{ formatDistance(review.metrics.stability_median_px, review.metrics.stability_median_pct) }}</div>
+              </div>
+              <div class="rounded-lg bg-gray-800 px-3 py-2">
+                <div class="text-[11px] uppercase tracking-wide text-gray-400">{{ $t('calibration.metrics.timeToFixation') }}</div>
+                <div class="text-white font-semibold">
+                  {{ formatDuration(review.metrics.time_to_fixation_median_ms) }}
+                  <span v-if="review.metrics.time_to_fixation_trend_ms != null" class="text-xs font-normal text-gray-400">
+                    ({{ formatTrend(review.metrics.time_to_fixation_trend_ms) }})
+                  </span>
+                </div>
+              </div>
+              <div class="rounded-lg bg-gray-800 px-3 py-2">
+                <div class="text-[11px] uppercase tracking-wide text-gray-400">{{ $t('calibration.metrics.points') }}</div>
+                <div class="text-white font-semibold">{{ review.metrics.points_completed }} / {{ review.metrics.points_total }}</div>
+              </div>
+            </div>
+            <p class="text-gray-400 text-xs mt-3">
+              {{ review.mode === 'test' ? $t('calibration.testReviewHint') : $t('calibration.reviewHint') }}
+            </p>
+          </template>
+
+          <div class="mt-4 flex flex-wrap justify-center gap-3">
+            <button
+              v-if="review.calibrationId"
+              type="button"
+              @click="startTestFromReview"
+              class="px-6 py-3 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold shadow-lg touch-manipulation"
+            >
+              {{ review.mode === 'test' ? $t('calibration.testAgain') : $t('calibration.testThisCalibration') }}
+            </button>
+            <button
+              type="button"
+              @click="dismissReview"
+              class="px-6 py-3 rounded-xl bg-gray-700 hover:bg-gray-600 text-white font-semibold shadow-lg touch-manipulation"
+            >
+              {{ $t('calibration.reviewDone') }}
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -169,6 +281,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount, inject, type Ref } fr
 import { useEyeTracking } from '../composables/useEyeTracking';
 import { usersAPI, calibrationAPI, configAPI } from '../services/api';
 import { safeExitFullscreen } from '../utils/fullscreen';
+import { applyAffineTransformation } from '../utils/calibration';
 import { useI18n } from 'vue-i18n';
 import CalibrationTarget from '../components/CalibrationTarget.vue';
 import {
@@ -177,16 +290,19 @@ import {
   type CalibrationPhase,
   type CalibrationSettings,
 } from '../utils/calibrationSettings';
+import { formatDate, formatDistance, formatDuration, formatTrend } from '../utils/calibrationFormat';
 import { playRewardSound, unlockCalibrationAudio } from '../utils/calibrationSound';
-import type { UserRead } from '../types/api';
+import type { CalibrationMetrics, CalibrationSummary, UserRead } from '../types/api';
 import type { CalibrationCoefficients, GazePoint } from '../types/tracking';
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
 // Get calibration state from App.vue to hide sidebar
 const isCalibratingApp = inject<Ref<boolean>>('isCalibrating', ref(false));
 
-interface CalibrationPosition {
+type RunMode = 'calibration' | 'test';
+
+interface TargetPosition {
   x: number
   y: number
   label: string
@@ -200,41 +316,52 @@ interface GazeSample {
   timestamp: number
 }
 
-interface CalibrationPointData {
-  position: CalibrationPosition
+/** One target of a run (calibration or test), as sent to the backend */
+interface PointRecord {
+  position: TargetPosition
   targetX: number
   targetY: number
-  samplesData: GazeSample[]
-}
-
-interface ProcessedCalibrationPoint {
-  position: CalibrationPosition
-  targetX: number
-  targetY: number
-  averageGazeX: number
-  averageGazeY: number
-  gaze_spread_diameter: number
-  sampleCount?: number
-}
-
-interface ProcessedCalibrationData {
-  points: ProcessedCalibrationPoint[]
-  affine_coefficients?: CalibrationCoefficients
+  samples: GazeSample[]
+  skipped: boolean
+  time_to_fixation_ms: number | null
+  time_to_complete_ms: number | null
+  attempts: number
 }
 
 /** A tracker message received during the acquisition window */
 interface WindowSample extends GazeSample {
+  /** Gaze used for detection: raw (calibration) or corrected with the tested calibration (test) */
+  gx: number
+  gy: number
   valid: boolean
   inZone: boolean
+}
+
+interface ReviewPoint {
+  targetX: number
+  targetY: number
+  skipped: boolean
+  samples: GazePoint[]
+  center: GazePoint | null
+  spread: number | null
+  errorPx: number | null
+  timeToFixationMs: number | null
+}
+
+interface ReviewState {
+  mode: RunMode
+  calibrationId: number | null
+  metrics: CalibrationMetrics | null
+  points: ReviewPoint[]
 }
 
 /** Gaze may leave the zone (noise, blink) this long before the fixation is considered lost */
 const FIXATION_LOSS_GRACE_MS = 250;
 /** Minimum points needed to compute the affine transformation (backend requirement) */
 const MIN_POINTS_FOR_CALIBRATION = 3;
+const MIN_REVIEW_CIRCLE_PX = 14;
 
-// Eye tracking - skip calibration transformation during calibration
-// Also set isFullscreen to true so coordinate conversion matches fullscreen mode
+// Eye tracking - raw gaze during calibration and test (the test applies the tested calibration itself)
 const {
   isConnected,
   gazePoint,
@@ -263,13 +390,23 @@ const pixelSizes = computed(() => {
   };
 });
 
-// Calibration state
-const isCalibrating = ref(false);
+// Run state
+const isRunning = ref(false);
+const runMode = ref<RunMode>('calibration');
+const runPositions = ref<TargetPosition[]>([]);
 const currentPosition = ref<number | null>(null);
-const calibrationData = ref<CalibrationPointData[]>([]);
+const runRecords = ref<PointRecord[]>([]);
 const selectedUser = ref<UserRead | null>(null);
-const processedCalibrationData = ref<ProcessedCalibrationData | null>(null); // Store processed calibration response
+const activeCalibration = ref<CalibrationSummary | null>(null);
+/** Calibration used to correct gaze during a test */
+const testCalibration = ref<{ id: number; coefficients: CalibrationCoefficients | null } | null>(null);
 const statusMessage = ref<string | null>(null);
+const saving = ref(false);
+const review = ref<ReviewState | null>(null);
+const reviewPanelExpanded = ref(true);
+
+const canStart = computed(() => isConnected.value && !!selectedUser.value);
+const completedCount = computed(() => runRecords.value.filter((r) => !r.skipped).length);
 
 // Target display state (updated by the animation loop)
 const phase = ref<CalibrationPhase>('attract');
@@ -285,6 +422,8 @@ const debugGaze = ref<GazePoint | null>(null);
 let rafId: number | null = null;
 let phaseStartedAt = 0;
 let pointStartedAt = 0;
+let firstFixationAt: number | null = null;
+let acquisitionAttempts = 0;
 let attractStartedAt = 0;
 let attractVariantBase = 0;
 let fixationStartedAt: number | null = null;
@@ -292,56 +431,15 @@ let lastInZoneAt = -Infinity;
 let travelFrom: GazePoint = { x: 0, y: 0 };
 let windowSamples: WindowSample[] = [];
 
-/** Fullscreen review after successful process: raw samples + API metrics */
-const calibrationReviewVisible = ref(false);
-const calibrationReviewRaw = ref<CalibrationPointData[]>([]);
-const MIN_REVIEW_CIRCLE_PX = 14;
+// ---------------------------------------------------------------------------
+// Positions
+// ---------------------------------------------------------------------------
 
-const calibrationReviewPairs = computed(() => {
-  const raw = calibrationReviewRaw.value;
-  const procList = processedCalibrationData.value?.points ?? [];
-  if (!raw.length || !procList.length) return [];
-
-  // Pair by target + position label — backend may drop points with no valid samples
-  return raw
-    .map((r) => {
-      const processed = procList.find(
-        (p) =>
-          p.targetX === r.targetX &&
-          p.targetY === r.targetY &&
-          p.position?.label === r.position.label,
-      );
-      return processed ? { raw: r, processed } : null;
-    })
-    .filter(
-      (pair): pair is { raw: CalibrationPointData; processed: ProcessedCalibrationPoint } =>
-        pair !== null,
-    );
-});
-
-const reviewCircleStyle = (p: ProcessedCalibrationPoint) => {
-  const d = Math.max(p.gaze_spread_diameter ?? 0, MIN_REVIEW_CIRCLE_PX);
-  return {
-    left: `${p.averageGazeX}px`,
-    top: `${p.averageGazeY}px`,
-    width: `${d}px`,
-    height: `${d}px`,
-  };
-};
-
-// Calibration positions (5 points: center, top-left, top-right, bottom-right, bottom-left)
-const calibrationPositions = ref<CalibrationPosition[]>([]);
-
-const initializePositions = () => {
-  // Use window dimensions (logical pixels) which match the coordinate system of gazePoint
-  const width = window.innerWidth;
-  const height = window.innerHeight;
-  screenHeight.value = height;
-
+/** 5 points: center and corners (10 % margin) */
+const calibrationPositions = (width: number, height: number): TargetPosition[] => {
   const marginX = width * 0.1;
   const marginY = height * 0.1;
-
-  calibrationPositions.value = [
+  return [
     { x: width / 2, y: height / 2, label: 'center' },
     { x: marginX, y: marginY, label: 'top-left' },
     { x: width - marginX, y: marginY, label: 'top-right' },
@@ -350,12 +448,49 @@ const initializePositions = () => {
   ];
 };
 
+/** Random targets inside the same area, spread apart from each other */
+const randomTestPositions = (count: number, width: number, height: number): TargetPosition[] => {
+  const marginX = width * 0.1;
+  const marginY = height * 0.1;
+  const minDistance = height * 0.25;
+  const points: TargetPosition[] = [];
+  for (let i = 0; i < count; i++) {
+    let candidate: TargetPosition | null = null;
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const c = {
+        x: marginX + Math.random() * (width - 2 * marginX),
+        y: marginY + Math.random() * (height - 2 * marginY),
+        label: `test-${i + 1}`,
+      };
+      // Relax the constraint if the screen is crowded
+      const required = attempt < 150 ? minDistance : minDistance / 2;
+      if (points.every((p) => Math.hypot(p.x - c.x, p.y - c.y) >= required)) {
+        candidate = c;
+        break;
+      }
+      candidate = c;
+    }
+    points.push(candidate!);
+  }
+  return points;
+};
+
 const loadSettings = async () => {
   try {
     const data = (await configAPI.get()) as { calibration?: unknown };
     settings.value = normalizeCalibrationSettings(data.calibration);
   } catch (error) {
     console.warn('Could not load calibration settings, using defaults:', error);
+  }
+};
+
+const loadActiveCalibration = async () => {
+  if (!selectedUser.value) return;
+  try {
+    const list = await calibrationAPI.listForUser(selectedUser.value.id);
+    activeCalibration.value = list.find((c) => c.is_active) ?? null;
+  } catch (error) {
+    console.error('Error loading calibration history:', error);
   }
 };
 
@@ -373,8 +508,14 @@ const median = (values: number[]) => {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 };
 
-const currentTarget = (): CalibrationPosition | null =>
-  currentPosition.value !== null ? calibrationPositions.value[currentPosition.value] ?? null : null;
+const currentTarget = (): TargetPosition | null =>
+  currentPosition.value !== null ? runPositions.value[currentPosition.value] ?? null : null;
+
+/** Gaze used for detection: raw during calibration, corrected by the tested calibration during a test */
+const detectionGaze = (raw: GazePoint): GazePoint =>
+  runMode.value === 'test' && testCalibration.value?.coefficients
+    ? applyAffineTransformation(raw, testCalibration.value.coefficients)
+    : raw;
 
 // ---------------------------------------------------------------------------
 // State machine
@@ -389,6 +530,8 @@ const enterAttract = (now: number, newPoint: boolean) => {
   enterPhase('attract', now);
   if (newPoint) {
     pointStartedAt = now;
+    firstFixationAt = null;
+    acquisitionAttempts = 0;
     attractVariantBase = 0;
   } else {
     // Fixation lost: keep the current look, restart the inattention timer
@@ -405,14 +548,28 @@ const enterAttract = (now: number, newPoint: boolean) => {
 
 const enterAcquire = (now: number) => {
   enterPhase('acquire', now);
+  acquisitionAttempts++;
   windowSamples = [];
   targetDiameter.value = pixelSizes.value.fixation;
   flowerOpacity.value = 0;
 };
 
+const pushRecord = (target: TargetPosition, now: number, samples: GazeSample[] | null) => {
+  runRecords.value.push({
+    position: target,
+    targetX: target.x,
+    targetY: target.y,
+    samples: samples ?? [],
+    skipped: samples === null,
+    time_to_fixation_ms: firstFixationAt !== null ? Math.round(firstFixationAt - pointStartedAt) : null,
+    time_to_complete_ms: samples !== null ? Math.round(now - pointStartedAt) : null,
+    attempts: acquisitionAttempts,
+  });
+};
+
 const startPoint = (index: number, now: number) => {
-  if (index >= calibrationPositions.value.length) {
-    void finishCalibration();
+  if (index >= runPositions.value.length) {
+    void finishRun();
     return;
   }
   const isFirst = currentPosition.value === null;
@@ -427,7 +584,7 @@ const startPoint = (index: number, now: number) => {
     attractVariant.value = 0;
     enterPhase('travel', now);
   } else {
-    const target = calibrationPositions.value[index];
+    const target = runPositions.value[index];
     targetPos.value = { x: target.x, y: target.y };
     enterAttract(now, true);
   }
@@ -447,25 +604,25 @@ const evaluateWindow = (now: number) => {
   let inliers: WindowSample[] = [];
   let ratio = 0;
   if (inZone.length >= 3 && total > 0) {
-    const mx = median(inZone.map((w) => w.x));
-    const my = median(inZone.map((w) => w.y));
+    const mx = median(inZone.map((w) => w.gx));
+    const my = median(inZone.map((w) => w.gy));
     const tol = pixelSizes.value.dispersionTolerance;
-    inliers = inZone.filter((w) => Math.hypot(w.x - mx, w.y - my) <= tol);
+    inliers = inZone.filter((w) => Math.hypot(w.gx - mx, w.gy - my) <= tol);
     ratio = inliers.length / total;
   }
 
   console.log(
-    `Calibration point ${target.label}: window ${windowSamples.length} msgs (expected ~${Math.round(expected)}), ` +
+    `${runMode.value} point ${target.label}: window ${windowSamples.length} msgs (expected ~${Math.round(expected)}), ` +
       `${inZone.length} in zone, ${inliers.length} within dispersion -> ${(ratio * 100).toFixed(0)}%`,
   );
 
   if (ratio >= s.min_valid_ratio_pct / 100) {
-    calibrationData.value.push({
-      position: target,
-      targetX: target.x,
-      targetY: target.y,
-      samplesData: inliers.map(({ x, y, screenX, screenY, timestamp }) => ({ x, y, screenX, screenY, timestamp })),
-    });
+    // Raw samples are stored: the backend applies the calibration itself for tests
+    pushRecord(
+      target,
+      now,
+      inliers.map(({ x, y, screenX, screenY, timestamp }) => ({ x, y, screenX, screenY, timestamp })),
+    );
     enterPhase('reward', now);
     flowerOpacity.value = 0;
     donutProgress.value = 1;
@@ -478,19 +635,19 @@ const evaluateWindow = (now: number) => {
 
 /** Called for every tracker message */
 const onTrackerMessage = () => {
-  if (!isCalibrating.value || currentPosition.value === null) return;
+  if (!isRunning.value || currentPosition.value === null) return;
   const target = currentTarget();
   if (!target) return;
 
   const now = performance.now();
   const data = trackingData.value;
-  const g = gazePoint.value;
-  const valid = !!(data?.valid && g);
-  const inZone =
-    valid && !!g && Math.hypot(g.x - target.x, g.y - target.y) <= pixelSizes.value.detectionRadius;
+  const raw = gazePoint.value;
+  const valid = !!(data?.valid && raw);
+  const g = valid && raw ? detectionGaze(raw) : null;
+  const inZone = !!g && Math.hypot(g.x - target.x, g.y - target.y) <= pixelSizes.value.detectionRadius;
 
   if (settings.value.show_debug_overlay) {
-    debugGaze.value = valid && g ? { x: g.x, y: g.y } : null;
+    debugGaze.value = g ? { x: g.x, y: g.y } : null;
   }
 
   if (inZone) {
@@ -502,8 +659,10 @@ const onTrackerMessage = () => {
 
   if (phase.value === 'acquire') {
     windowSamples.push({
-      x: g?.x ?? NaN,
-      y: g?.y ?? NaN,
+      x: raw?.x ?? NaN,
+      y: raw?.y ?? NaN,
+      gx: g?.x ?? NaN,
+      gy: g?.y ?? NaN,
       screenX: data?.pixelX,
       screenY: data?.pixelY,
       timestamp: Date.now(),
@@ -515,7 +674,7 @@ const onTrackerMessage = () => {
 
 /** Animation loop: time-based transitions and visuals */
 const tick = () => {
-  if (!isCalibrating.value) {
+  if (!isRunning.value) {
     rafId = null;
     return;
   }
@@ -543,6 +702,8 @@ const tick = () => {
           fixationStartedAt = null;
         }
         if (fixationStartedAt !== null && now - fixationStartedAt >= s.min_fixation_ms) {
+          // Time to fixation = target arrival → first fixation detected (start of that fixation)
+          if (firstFixationAt === null) firstFixationAt = fixationStartedAt;
           enterPhase('stabilize', now);
         }
         break;
@@ -586,7 +747,7 @@ const tick = () => {
     }
   }
 
-  rafId = isCalibrating.value ? requestAnimationFrame(tick) : null;
+  rafId = isRunning.value ? requestAnimationFrame(tick) : null;
 };
 
 const stopLoop = () => {
@@ -597,13 +758,18 @@ const stopLoop = () => {
 };
 
 const skipPoint = () => {
-  if (!isCalibrating.value || currentPosition.value === null || phase.value === 'reward') return;
-  console.log(`Calibration point ${currentTarget()?.label} skipped`);
-  startPoint(currentPosition.value + 1, performance.now());
+  if (!isRunning.value || currentPosition.value === null) return;
+  if (phase.value === 'reward' || phase.value === 'travel') return;
+  const target = currentTarget();
+  if (!target) return;
+  const now = performance.now();
+  console.log(`${runMode.value} point ${target.label} skipped`);
+  pushRecord(target, now, null);
+  startPoint(currentPosition.value + 1, now);
 };
 
 const handleKeydown = (e: KeyboardEvent) => {
-  if (!isCalibrating.value) return;
+  if (!isRunning.value) return;
   if (e.key === 'ArrowRight' || e.key === ' ') {
     e.preventDefault();
     skipPoint();
@@ -616,35 +782,22 @@ watch(trackingData, onTrackerMessage, { flush: 'sync' });
 // Start / finish
 // ---------------------------------------------------------------------------
 
-const startCalibration = async () => {
-  if (!isConnected.value || !selectedUser.value) {
-    return;
-  }
-  // Must run inside the click gesture so the reward sound is allowed to play
-  unlockCalibrationAudio();
-  statusMessage.value = null;
+const isDocumentFullscreen = () => {
+  const doc = document as Document & {
+    webkitFullscreenElement?: Element | null
+    msFullscreenElement?: Element | null
+  };
+  return !!(doc.fullscreenElement || doc.webkitFullscreenElement || doc.msFullscreenElement);
+};
 
-  // Set calibration state in App.vue to hide sidebar
-  isCalibratingApp.value = true;
-
-  // Set fullscreen state in eye tracking composable BEFORE entering fullscreen
-  // This ensures coordinate conversion uses fullscreen mode
-  if (trackingIsFullscreen) {
-    trackingIsFullscreen.value = true;
-  }
-  // Raw (uncorrected) gaze is needed: the detection zone absorbs the current offset
-  if (skipCalibration) {
-    skipCalibration.value = true;
-  }
-
-  // Enter fullscreen mode and wait for it to complete
+const enterFullscreen = async () => {
+  if (isDocumentFullscreen()) return;
   try {
     const element = document.documentElement as HTMLElement & {
       webkitRequestFullscreen?: () => Promise<void>
       msRequestFullscreen?: () => Promise<void>
     };
     let fullscreenPromise: Promise<void> | undefined;
-
     if (element.requestFullscreen) {
       fullscreenPromise = element.requestFullscreen();
     } else if (element.webkitRequestFullscreen) {
@@ -652,159 +805,205 @@ const startCalibration = async () => {
     } else if (element.msRequestFullscreen) {
       fullscreenPromise = element.msRequestFullscreen();
     }
-
     if (fullscreenPromise) {
       await fullscreenPromise;
-
-      // Wait for fullscreen change event and then wait for dimensions to update
+      // Wait for fullscreen to be effective, then for dimensions to update
       await new Promise<void>((resolve) => {
-        const checkFullscreen = () => {
-          const doc = document as Document & {
-            webkitFullscreenElement?: Element | null
-            msFullscreenElement?: Element | null
-          };
-          const isFullscreen = !!(
-            doc.fullscreenElement ||
-            doc.webkitFullscreenElement ||
-            doc.msFullscreenElement
-          );
-          if (isFullscreen) {
-            requestAnimationFrame(() => {
-              requestAnimationFrame(() => {
-                resolve();
-              });
-            });
+        const check = () => {
+          if (isDocumentFullscreen()) {
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
           } else {
-            setTimeout(checkFullscreen, 50);
+            setTimeout(check, 50);
           }
         };
-        checkFullscreen();
+        check();
       });
     }
   } catch (error) {
     console.warn('Could not enter fullscreen mode:', error);
   }
+};
 
+const startRun = async (mode: RunMode) => {
+  if (!canStart.value) return;
+  // Must run inside the click gesture so the reward sound is allowed to play
+  unlockCalibrationAudio();
+  statusMessage.value = null;
+
+  if (mode === 'test') {
+    const target = review.value?.calibrationId
+      ? { id: review.value.calibrationId }
+      : activeCalibration.value
+        ? { id: activeCalibration.value.id }
+        : null;
+    if (!target) return;
+    try {
+      // Coefficients of the exact calibration under test (not whatever is loaded elsewhere)
+      const detail = await calibrationAPI.get(target.id);
+      testCalibration.value = { id: detail.id, coefficients: detail.affine_coefficients ?? null };
+    } catch (error) {
+      console.error('Could not load calibration to test:', error);
+      statusMessage.value = t('calibration.loadCalibrationError');
+      return;
+    }
+  }
+
+  review.value = null;
+  isCalibratingApp.value = true; // hide sidebar
+  if (trackingIsFullscreen) trackingIsFullscreen.value = true;
+  // Raw gaze: the detection zone absorbs the offset (calibration) / the test applies its calibration
+  if (skipCalibration) skipCalibration.value = true;
+
+  await enterFullscreen();
   // Refresh settings (they may have been changed in Setup since the page was opened)
   await loadSettings();
-
-  // Wait a bit more to ensure all coordinate systems are aligned
   await new Promise<void>((resolve) => setTimeout(resolve, 100));
-  initializePositions();
-  console.log('Calibration positions:', calibrationPositions.value, 'settings:', settings.value);
 
-  calibrationData.value = [];
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  screenHeight.value = height;
+  runMode.value = mode;
+  runPositions.value =
+    mode === 'test'
+      ? randomTestPositions(settings.value.test_point_count, width, height)
+      : calibrationPositions(width, height);
+  console.log(`Starting ${mode}:`, runPositions.value, 'settings:', settings.value);
+
+  runRecords.value = [];
   currentPosition.value = null;
   lastInZoneAt = -Infinity;
   debugGaze.value = null;
-  isCalibrating.value = true;
+  isRunning.value = true;
 
   startPoint(0, performance.now());
   stopLoop();
   rafId = requestAnimationFrame(tick);
 };
 
-const finishCalibration = async () => {
-  isCalibrating.value = false;
+const runPayload = () => ({
+  points: runRecords.value,
+  screen_width: window.innerWidth,
+  screen_height: screenHeight.value,
+  settings: settings.value,
+});
+
+const finishRun = async () => {
+  isRunning.value = false;
   currentPosition.value = null;
+  skipOffered.value = false;
   stopLoop();
 
-  if (calibrationData.value.length < MIN_POINTS_FOR_CALIBRATION) {
+  const records = runRecords.value;
+  const completed = records.filter((r) => !r.skipped).length;
+
+  if (runMode.value === 'calibration' && completed < MIN_POINTS_FOR_CALIBRATION) {
     // Not enough points for an affine transformation: keep the previous calibration
-    statusMessage.value = t('calibration.notEnoughPoints', {
-      count: calibrationData.value.length,
-      min: MIN_POINTS_FOR_CALIBRATION,
-    });
-    validateCalibration();
+    statusMessage.value = t('calibration.notEnoughPoints', { count: completed, min: MIN_POINTS_FOR_CALIBRATION });
+    closeRun();
+    return;
+  }
+  if (runMode.value === 'test' && completed === 0) {
+    statusMessage.value = t('calibration.testNoPoint');
+    closeRun();
+    return;
+  }
+  if (!selectedUser.value) {
+    closeRun();
     return;
   }
 
-  if (selectedUser.value) {
-    try {
-      const calibrationRequest = {
+  saving.value = true;
+  try {
+    if (runMode.value === 'calibration') {
+      const response = (await calibrationAPI.process({
         user_id: selectedUser.value.id,
         timestamp: Date.now(),
-        points: calibrationData.value.map(point => ({
-          position: point.position,
-          targetX: point.targetX,
-          targetY: point.targetY,
-          samples: point.samplesData,
-        })),
+        ...runPayload(),
+      })) as {
+        calibration_id?: number
+        metrics?: CalibrationMetrics
+        points?: Array<{ targetX: number; targetY: number; averageGazeX: number; averageGazeY: number; gaze_spread_diameter: number; position?: { label?: string } }>
       };
-
-      const response = await calibrationAPI.process(calibrationRequest);
-      console.log('Calibration processed and saved:', response);
-      const data = response as unknown as ProcessedCalibrationData;
-      processedCalibrationData.value = data;
-
-      if (data.points?.length) {
-        calibrationReviewRaw.value = calibrationData.value.map(p => ({
-          ...p,
-          samplesData: [...p.samplesData],
-        }));
-        calibrationData.value = [];
-        calibrationReviewVisible.value = true;
-        return;
-      }
-    } catch (error) {
-      console.error('Error processing calibration data:', error);
-      alert('Error saving calibration data. Please try again.');
+      if (!saving.value) return; // run aborted (Esc) while saving
+      const processed = response.points ?? [];
+      review.value = {
+        mode: 'calibration',
+        calibrationId: response.calibration_id ?? null,
+        metrics: response.metrics ?? null,
+        points: records.map((r) => {
+          const p = processed.find((q) => q.targetX === r.targetX && q.targetY === r.targetY);
+          return {
+            targetX: r.targetX,
+            targetY: r.targetY,
+            skipped: r.skipped,
+            samples: r.samples.map(({ x, y }) => ({ x, y })),
+            center: p ? { x: p.averageGazeX, y: p.averageGazeY } : null,
+            spread: p?.gaze_spread_diameter ?? null,
+            errorPx: null,
+            timeToFixationMs: r.time_to_fixation_ms,
+          };
+        }),
+      };
+    } else if (testCalibration.value) {
+      const coefficients = testCalibration.value.coefficients;
+      const response = await calibrationAPI.createTest(testCalibration.value.id, runPayload());
+      if (!saving.value) return; // run aborted (Esc) while saving
+      review.value = {
+        mode: 'test',
+        calibrationId: testCalibration.value.id,
+        metrics: response.metrics ?? null,
+        points: (response.points ?? []).map((p) => {
+          const res = p.result as { gazeX: number; gazeY: number; gaze_spread_diameter: number; error_px: number } | null | undefined;
+          return {
+            targetX: p.targetX,
+            targetY: p.targetY,
+            skipped: p.skipped,
+            samples: p.samples.map((s) => applyAffineTransformation({ x: s.x, y: s.y }, coefficients)),
+            center: res ? { x: res.gazeX, y: res.gazeY } : null,
+            spread: res?.gaze_spread_diameter ?? null,
+            errorPx: res?.error_px ?? null,
+            timeToFixationMs: p.time_to_fixation_ms ?? null,
+          };
+        }),
+      };
     }
+    reviewPanelExpanded.value = true;
+    void loadActiveCalibration();
+  } catch (error) {
+    console.error(`Error saving ${runMode.value}:`, error);
+    statusMessage.value = t('calibration.saveError');
+    closeRun();
+  } finally {
+    saving.value = false;
   }
-
-  validateCalibration();
 };
 
-const dismissCalibrationReview = () => {
-  calibrationReviewVisible.value = false;
-  calibrationReviewRaw.value = [];
-  validateCalibration();
+const startTestFromReview = () => {
+  void startRun('test');
 };
 
-const validateCalibration = () => {
-  // Calibration is already saved; re-enable calibration transformation
-  if (skipCalibration) {
-    skipCalibration.value = false;
-  }
+const dismissReview = () => {
+  review.value = null;
+  closeRun();
+};
 
-  // Reset calibration state in App.vue to show sidebar
-  isCalibratingApp.value = false;
-
-  exitFullscreen();
+/** Leave calibration mode: restore corrected gaze, sidebar and window */
+const closeRun = () => {
   stopLoop();
-
-  isCalibrating.value = false;
+  isRunning.value = false;
   currentPosition.value = null;
-  calibrationData.value = [];
-  calibrationReviewVisible.value = false;
-  calibrationReviewRaw.value = [];
-  processedCalibrationData.value = null;
+  runRecords.value = [];
   skipOffered.value = false;
-};
-
-const exitFullscreen = () => {
+  testCalibration.value = null;
+  if (skipCalibration) skipCalibration.value = false;
+  isCalibratingApp.value = false;
   void safeExitFullscreen();
 };
 
 const resetCalibration = () => {
-  isCalibrating.value = false;
-  currentPosition.value = null;
-  calibrationData.value = [];
-  processedCalibrationData.value = null;
-  calibrationReviewVisible.value = false;
-  calibrationReviewRaw.value = [];
-  skipOffered.value = false;
-  stopLoop();
-
-  // Re-enable calibration transformation after calibration
-  if (skipCalibration) {
-    skipCalibration.value = false;
-  }
-
-  // Reset calibration state in App.vue to show sidebar
-  isCalibratingApp.value = false;
-
-  exitFullscreen();
+  review.value = null;
+  saving.value = false;
+  closeRun();
 };
 
 const loadSelectedUser = async () => {
@@ -813,6 +1012,7 @@ const loadSelectedUser = async () => {
     try {
       const userId = parseInt(savedUserId);
       selectedUser.value = await usersAPI.get(userId);
+      await loadActiveCalibration();
     } catch (error) {
       console.error('Error loading selected user:', error);
     }
@@ -823,47 +1023,29 @@ const loadSelectedUser = async () => {
 let fullscreenChangeHandlers: Array<{ event: string; handler: () => void }> = [];
 
 onMounted(() => {
-  initializePositions();
-  loadSelectedUser();
+  void loadSelectedUser();
   void loadSettings();
   window.addEventListener('keydown', handleKeydown);
 
   const handleFullscreenChange = () => {
-    // If user exits fullscreen manually (ESC key), reset calibration state
-    const doc = document as Document & {
-      webkitFullscreenElement?: Element | null
-      msFullscreenElement?: Element | null
-    };
-    if (!doc.fullscreenElement && !doc.webkitFullscreenElement && !doc.msFullscreenElement) {
-      if (isCalibrating.value || calibrationReviewVisible.value) {
-        resetCalibration();
-      }
+    // If user exits fullscreen manually (ESC key), abort the run / close the review
+    if (!isDocumentFullscreen() && (isRunning.value || review.value)) {
+      resetCalibration();
     }
   };
 
-  document.addEventListener('fullscreenchange', handleFullscreenChange);
-  document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
-  document.addEventListener('msfullscreenchange', handleFullscreenChange);
-
-  fullscreenChangeHandlers = [
-    { event: 'fullscreenchange', handler: handleFullscreenChange },
-    { event: 'webkitfullscreenchange', handler: handleFullscreenChange },
-    { event: 'msfullscreenchange', handler: handleFullscreenChange },
-  ];
+  for (const event of ['fullscreenchange', 'webkitfullscreenchange', 'msfullscreenchange']) {
+    document.addEventListener(event, handleFullscreenChange);
+    fullscreenChangeHandlers.push({ event, handler: handleFullscreenChange });
+  }
 });
 
 onBeforeUnmount(() => {
   fullscreenChangeHandlers.forEach(({ event, handler }) => {
     document.removeEventListener(event, handler);
   });
+  fullscreenChangeHandlers = [];
   window.removeEventListener('keydown', handleKeydown);
-
-  // Exit fullscreen if still in calibration when component unmounts
-  exitFullscreen();
-
-  // Reset calibration state in App.vue
-  isCalibratingApp.value = false;
-
   resetCalibration();
 });
 </script>

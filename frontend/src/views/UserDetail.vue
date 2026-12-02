@@ -1,6 +1,6 @@
 <template>
   <div class="min-h-screen bg-gray-50 dark:bg-gray-900 p-6">
-    <div class="max-w-4xl mx-auto">
+    <div class="max-w-6xl mx-auto">
       <!-- Loading State -->
       <div v-if="loading" class="flex justify-center items-center py-12">
         <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600"></div>
@@ -133,12 +133,7 @@
           <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-2">
             {{ $t('userDetail.calibration') }}
           </h2>
-          <p v-if="user.calibration" class="text-gray-700 dark:text-gray-300">
-            {{ user.calibration }}
-          </p>
-          <p v-else class="text-gray-400 dark:text-gray-500 italic">
-            {{ $t('userDetail.notConfigured') }}
-          </p>
+          <CalibrationHistory :user-id="user.id" />
         </div>
 
         <!-- Action Buttons -->
@@ -302,6 +297,7 @@ import { ref, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { usersAPI } from '../services/api';
+import CalibrationHistory from '../components/CalibrationHistory.vue';
 import {
   ArrowLeftIcon,
   PencilIcon,

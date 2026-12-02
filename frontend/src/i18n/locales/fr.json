@@ -214,7 +214,8 @@
         "pctHeight": "% hauteur écran",
         "ms": "ms",
         "s": "s",
-        "pct": "%"
+        "pct": "%",
+        "count": "points"
       },
       "fields": {
         "target_animated_diameter_pct": {
@@ -264,6 +265,10 @@
         "reward_duration_ms": {
           "label": "Durée de l'animation de récompense",
           "description": "Affichage de la coche verte après acquisition des mesures."
+        },
+        "test_point_count": {
+          "label": "Nombre de points du test",
+          "description": "Cibles placées au hasard pour mesurer la précision après calibration."
         },
         "reward_sound": {
           "label": "Son de récompense",
@@ -348,7 +353,58 @@
     "reviewDone": "Terminer",
     "skipPoint": "Passer ce point",
     "stop": "Arrêter",
-    "notEnoughPoints": "Seulement {count} point(s) réussi(s) : il en faut au moins {min}. L'ancienne calibration a été conservée."
+    "notEnoughPoints": "Seulement {count} point(s) réussi(s) : il en faut au moins {min}. L'ancienne calibration a été conservée.",
+    "test": "Tester la calibration",
+    "activeCalibration": "Calibration active : {date}",
+    "noActiveCalibration": "Aucune calibration enregistrée pour cet utilisateur.",
+    "testReviewTitle": "Résultat du test",
+    "testReviewHint": "Points cyan : regard corrigé par la calibration. Cercle ambre : médiane du regard et dispersion (stabilité). Ligne rouge : erreur jusqu'à la cible (précision). Sous chaque cible : erreur et temps de fixation.",
+    "hideDetails": "Masquer le détail",
+    "showDetails": "Afficher le détail",
+    "testThisCalibration": "Tester cette calibration",
+    "testAgain": "Refaire un test",
+    "skipped": "passé",
+    "testNoPoint": "Aucun point réussi pendant le test : rien n'a été enregistré.",
+    "loadCalibrationError": "Impossible de charger la calibration à tester.",
+    "saveError": "Erreur lors de l'enregistrement. Veuillez réessayer.",
+    "metrics": {
+      "accuracy": "Précision",
+      "accuracyHelp": "Distance médiane entre le regard corrigé et la cible (mesurée pendant un test). Plus petit = meilleur.",
+      "stability": "Stabilité",
+      "stabilityHelp": "Dispersion du regard pendant la mesure : diamètre du cercle contenant la moitié des mesures. Plus petit = plus stable.",
+      "timeToFixation": "Temps de fixation",
+      "timeToFixationHelp": "Temps médian entre l'arrivée de la cible et la première fixation détectée. Entre parenthèses : évolution entre la 1re et la 2e moitié des points (+ = plus lent, signe possible de fatigue).",
+      "timeToComplete": "Temps par point",
+      "fitResidual": "Ajustement",
+      "points": "Points réussis"
+    }
+  },
+  "calibrationHistory": {
+    "loading": "Chargement…",
+    "loadError": "Échec du chargement de l'historique de calibration",
+    "date": "Date",
+    "lastTestAccuracy": "Précision (dernier test)",
+    "active": "active",
+    "legacy": "ancienne",
+    "legacyHelp": "Calibration enregistrée avant l’historique : pas de mesures brutes ni de temps.",
+    "testsCount": "tests : {count}",
+    "use": "Utiliser",
+    "details": "Détails",
+    "hide": "Masquer",
+    "delete": "Supprimer",
+    "screen": "Écran",
+    "export": "Exporter (JSON)",
+    "point": "Point",
+    "attempts": "Essais",
+    "offset": "Décalage brut",
+    "samples": "Mesures",
+    "tests": "Tests",
+    "noTests": "Aucun test pour cette calibration.",
+    "maxError": "Erreur max",
+    "deleteConfirm": "Supprimer cette calibration et ses tests ?",
+    "deleteActiveConfirm": "Cette calibration est active. La supprimer (avec ses tests) ? La plus récente restante deviendra active.",
+    "deleteTestConfirm": "Supprimer ce test ?",
+    "metricsHelp": "Distances en % de la hauteur de l'écran (et en pixels). Précision : écart médian regard/cible pendant un test. Stabilité : dispersion du regard pendant la mesure. Temps de fixation : délai avant que le regard se pose sur la cible (entre parenthèses, évolution pendant la séance). Ajustement : écart restant sur les points de calibration eux-mêmes (optimiste par rapport à un test)."
   },
   "communicate": {
     "speechToText": "Communication Intelligente par le Regard",

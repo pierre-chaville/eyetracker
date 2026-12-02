@@ -8,10 +8,10 @@ from __future__ import annotations
 from datetime import datetime
 from typing import List, Optional
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import User
+from app.models import CalibrationRecord, CalibrationTest, User
 from app.schemas.user import (
     CommunicationSettings,
     EyeTrackingSetup,
@@ -205,5 +205,8 @@ class UserService:
         user = await self._session.get(User, user_id)
         if not user:
             raise EntityNotFoundError("User", user_id)
-        self._session.delete(user)
+        # Calibration history holds raw gaze data: remove it with the user
+        await self._session.execute(delete(CalibrationTest).where(CalibrationTest.user_id == user_id))
+        await self._session.execute(delete(CalibrationRecord).where(CalibrationRecord.user_id == user_id))
+        await self._session.delete(user)
         await self._session.commit()
