@@ -204,6 +204,77 @@
       "dwellTimeDescription": "Temps en secondes pendant lequel l'utilisateur doit regarder une cellule avant qu'elle ne soit sélectionnée",
       "dwellTimeRangeError": "Le temps de fixation doit être entre 0.5 et 10.0 secondes"
     },
+    "calibration": {
+      "title": "Calibration",
+      "intro": "Réglages de la procédure de calibration. Les tailles sont exprimées en pourcentage de la hauteur de l'écran. La zone de détection est un cercle autour de la vraie cible : le regard (encore calibré sur une autre personne) peut être décalé, il suffit qu'il tombe dans cette zone.",
+      "resetDefaults": "Valeurs par défaut",
+      "default": "défaut",
+      "rangeError": "« {field} » doit être compris entre {min} et {max}",
+      "units": {
+        "pctHeight": "% hauteur écran",
+        "ms": "ms",
+        "s": "s",
+        "pct": "%"
+      },
+      "fields": {
+        "target_animated_diameter_pct": {
+          "label": "Diamètre de la cible animée",
+          "description": "Taille de la fleur d'attraction."
+        },
+        "target_fixation_diameter_pct": {
+          "label": "Diamètre de la cible stabilisée",
+          "description": "Taille de la cible une fois réduite, pendant la mesure."
+        },
+        "detection_radius_pct": {
+          "label": "Rayon de la zone de détection",
+          "description": "Cercle autour de la vraie cible dans lequel le regard doit tomber pour être considéré « sur la cible »."
+        },
+        "travel_duration_ms": {
+          "label": "Déplacement entre deux points",
+          "description": "Durée du glissement de la cible d'un point au suivant (0 = saut immédiat)."
+        },
+        "min_fixation_ms": {
+          "label": "Durée minimale de fixation détectée",
+          "description": "Temps continu dans la zone de détection pour déclencher la réduction de la cible."
+        },
+        "stabilization_ms": {
+          "label": "Stabilisation avant acquisition",
+          "description": "Durée de la réduction de la cible avant le début des mesures."
+        },
+        "acquisition_window_ms": {
+          "label": "Fenêtre d'acquisition",
+          "description": "Durée pendant laquelle les mesures du regard sont enregistrées."
+        },
+        "dispersion_tolerance_pct": {
+          "label": "Dispersion radiale tolérée autour de la médiane",
+          "description": "Les mesures plus éloignées de la médiane de la fenêtre sont rejetées."
+        },
+        "min_valid_ratio_pct": {
+          "label": "Proportion minimale de mesures valides",
+          "description": "En dessous, la fenêtre d'acquisition est recommencée."
+        },
+        "inattention_change_s": {
+          "label": "Changement d'animation si inattention",
+          "description": "La fleur change de couleurs et d'animation si elle n'est pas regardée pendant ce temps."
+        },
+        "skip_offer_delay_s": {
+          "label": "Délai avant de proposer de passer le point",
+          "description": "Un bouton « Passer ce point » apparaît ensuite (touche → ou espace à tout moment)."
+        },
+        "reward_duration_ms": {
+          "label": "Durée de l'animation de récompense",
+          "description": "Affichage de la coche verte après acquisition des mesures."
+        },
+        "reward_sound": {
+          "label": "Son de récompense",
+          "description": "Joue une petite mélodie quand un point est réussi."
+        },
+        "show_debug_overlay": {
+          "label": "Afficher la zone de détection et le regard",
+          "description": "Pour l'aidant : affiche le cercle de détection, le point de regard brut et l'étape en cours. Peut distraire l'utilisateur."
+        }
+      }
+    },
     "tts": {
       "title": "Paramètres de Synthèse Vocale",
       "language": "Langue",
@@ -274,7 +345,10 @@
     "coefficientsSaved": "Coefficients affines enregistrés",
     "reviewTitle": "Précision de la calibration",
     "reviewHint": "Les points cyan sont des échantillons bruts du regard. Les cercles ambre sont centrés sur la médiane géométrique du regard ; le diamètre vaut deux fois la distance médiane à ce centre (plus serré = plus cohérent). La croix blanche est la cible de calibration.",
-    "reviewDone": "Terminer"
+    "reviewDone": "Terminer",
+    "skipPoint": "Passer ce point",
+    "stop": "Arrêter",
+    "notEnoughPoints": "Seulement {count} point(s) réussi(s) : il en faut au moins {min}. L'ancienne calibration a été conservée."
   },
   "communicate": {
     "speechToText": "Communication Intelligente par le Regard",

@@ -74,6 +74,19 @@
                     : 'border-transparent text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white',
                 ]"
               >
+                {{ $t('setup.calibration.title') }}
+              </button>
+            </Tab>
+            <Tab v-slot="{ selected }">
+              <button
+                type="button"
+                :class="[
+                  'px-4 py-2 text-sm font-semibold transition-colors border-b-2',
+                  selected
+                    ? 'border-primary-600 text-primary-600 dark:text-primary-400'
+                    : 'border-transparent text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white',
+                ]"
+              >
                 {{ $t('setup.tts.title') }}
               </button>
             </Tab>
@@ -265,6 +278,77 @@
               {{ $t('setup.eyeTracking.dwellTimeDescription') }}
             </p>
           </div>
+              </div>
+            </TabPanel>
+
+            <TabPanel>
+              <!-- Calibration Settings Section -->
+              <div class="space-y-6">
+                <div class="flex items-center justify-between gap-4">
+                  <h2 class="text-xl font-semibold text-gray-900 dark:text-white">
+                    {{ $t('setup.calibration.title') }}
+                  </h2>
+                  <button
+                    v-if="isEditMode"
+                    type="button"
+                    @click="resetCalibrationSettings"
+                    class="px-3 py-1.5 text-sm bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-300 rounded-lg transition-colors"
+                  >
+                    {{ $t('setup.calibration.resetDefaults') }}
+                  </button>
+                </div>
+                <p class="text-sm text-gray-500 dark:text-gray-400">
+                  {{ $t('setup.calibration.intro') }}
+                </p>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-5">
+                  <div v-for="field in CALIBRATION_FIELDS" :key="field.key">
+                    <label
+                      :for="`cal-${field.key}`"
+                      class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2"
+                    >
+                      {{ $t(`setup.calibration.fields.${field.key}.label`) }}
+                    </label>
+                    <div class="flex items-center gap-2">
+                      <input
+                        :id="`cal-${field.key}`"
+                        v-model.number="config.calibration[field.key]"
+                        type="number"
+                        :min="field.min"
+                        :max="field.max"
+                        :step="field.step"
+                        :disabled="!isEditMode"
+                        class="w-32 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:bg-gray-100 dark:disabled:bg-gray-800 disabled:cursor-not-allowed"
+                      />
+                      <span class="text-sm text-gray-600 dark:text-gray-400">
+                        {{ $t(`setup.calibration.units.${field.unit}`) }}
+                      </span>
+                    </div>
+                    <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                      {{ $t(`setup.calibration.fields.${field.key}.description`) }}
+                      <span class="whitespace-nowrap">({{ field.min }}–{{ field.max }} · {{ $t('setup.calibration.default') }} {{ DEFAULT_CALIBRATION_SETTINGS[field.key] }})</span>
+                    </p>
+                  </div>
+
+                  <div v-for="key in CALIBRATION_BOOLEAN_FIELDS" :key="key">
+                    <label class="flex items-start gap-3 cursor-pointer">
+                      <input
+                        v-model="config.calibration[key]"
+                        type="checkbox"
+                        :disabled="!isEditMode"
+                        class="mt-1 h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 disabled:cursor-not-allowed"
+                      />
+                      <span>
+                        <span class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                          {{ $t(`setup.calibration.fields.${key}.label`) }}
+                        </span>
+                        <span class="block mt-1 text-sm text-gray-500 dark:text-gray-400">
+                          {{ $t(`setup.calibration.fields.${key}.description`) }}
+                        </span>
+                      </span>
+                    </label>
+                  </div>
+                </div>
               </div>
             </TabPanel>
 
@@ -612,6 +696,14 @@ import { Tab, TabGroup, TabList, TabPanel, TabPanels } from '@headlessui/vue';
 import { ArrowDownIcon, ArrowUpIcon, PencilIcon } from '@heroicons/vue/24/outline';
 import { configAPI, keyboardLayoutsAPI } from '../services/api';
 import type { KeyboardLayoutRead } from '../types/api';
+import {
+  CALIBRATION_BOOLEAN_FIELDS,
+  CALIBRATION_FIELDS,
+  DEFAULT_CALIBRATION_SETTINGS,
+  findInvalidCalibrationField,
+  normalizeCalibrationSettings,
+  type CalibrationSettings,
+} from '../utils/calibrationSettings';
 
 const { t } = useI18n();
 
@@ -630,7 +722,12 @@ interface AppConfig {
     eye_used: string
     dwell_time: number
   }
+  calibration: CalibrationSettings
+  /** Fields not edited on this page (kept so saving does not reset them) */
+  [key: string]: unknown
 }
+
+const cloneConfig = (c: AppConfig): AppConfig => JSON.parse(JSON.stringify(c)) as AppConfig;
 
 const config = ref<AppConfig>({
   provider: 'openai',
@@ -647,9 +744,10 @@ const config = ref<AppConfig>({
     eye_used: 'both',
     dwell_time: 2.0,
   },
+  calibration: { ...DEFAULT_CALIBRATION_SETTINGS },
 });
 
-const originalConfig = ref<AppConfig>({ ...config.value });
+const originalConfig = ref<AppConfig>(cloneConfig(config.value));
 const isEditMode = ref(false);
 const loading = ref(true);
 const saving = ref(false);
@@ -691,6 +789,7 @@ const loadConfig = async () => {
       eye_tracking?: Partial<AppConfig['eye_tracking']>
     };
     const loadedConfig: AppConfig = {
+      ...data,
       provider: data.provider || 'openai',
       model: data.model || '',
       temperature: data.temperature ?? 0.7,
@@ -705,9 +804,11 @@ const loadConfig = async () => {
         eye_used: data.eye_tracking?.eye_used || 'both',
         dwell_time: data.eye_tracking?.dwell_time ?? 2.0,
       },
+      calibration: normalizeCalibrationSettings(data.calibration),
     };
+    delete loadedConfig.prompt; // legacy key, migrated to communicate_prompt
     config.value = loadedConfig;
-    originalConfig.value = { ...loadedConfig };
+    originalConfig.value = cloneConfig(loadedConfig);
   } catch (err) {
     error.value = err.response?.data?.detail || err.message || t('setup.loadError');
     console.error('Error loading config:', err);
@@ -856,15 +957,19 @@ watch(
   },
 );
 
+const resetCalibrationSettings = () => {
+  config.value.calibration = { ...DEFAULT_CALIBRATION_SETTINGS };
+};
+
 const enterEditMode = () => {
   // Store current config as original before editing
-  originalConfig.value = { ...config.value };
+  originalConfig.value = cloneConfig(config.value);
   isEditMode.value = true;
 };
 
 const cancelEdit = () => {
   // Revert to original config
-  config.value = { ...originalConfig.value };
+  config.value = cloneConfig(originalConfig.value);
   isEditMode.value = false;
   error.value = null;
   successMessage.value = null;
@@ -900,9 +1005,20 @@ const saveConfig = async () => {
       return;
     }
     
+    // Validate calibration settings
+    const invalidField = findInvalidCalibrationField(config.value.calibration);
+    if (invalidField) {
+      error.value = t('setup.calibration.rangeError', {
+        field: t(`setup.calibration.fields.${invalidField.key}.label`),
+        min: invalidField.min,
+        max: invalidField.max,
+      });
+      return;
+    }
+
     await configAPI.update(config.value);
     // Update original config to match saved config
-    originalConfig.value = { ...config.value };
+    originalConfig.value = cloneConfig(config.value);
     successMessage.value = t('setup.saveSuccess');
     
     // Exit edit mode after successful save

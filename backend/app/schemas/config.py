@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class EyeTrackingConfig(BaseModel):
@@ -8,6 +8,28 @@ class EyeTrackingConfig(BaseModel):
 
     eye_used: str = "both"
     dwell_time: float = 2.0
+
+
+class CalibrationConfig(BaseModel):
+    """Calibration procedure settings (sizes in % of screen height).
+
+    Ranges are mirrored in frontend/src/utils/calibrationSettings.ts.
+    """
+
+    target_animated_diameter_pct: float = Field(12.0, ge=5, le=30)
+    target_fixation_diameter_pct: float = Field(5.0, ge=1, le=15)
+    detection_radius_pct: float = Field(17.0, ge=5, le=50)
+    travel_duration_ms: int = Field(2000, ge=0, le=5000)
+    min_fixation_ms: int = Field(400, ge=100, le=3000)
+    stabilization_ms: int = Field(500, ge=0, le=3000)
+    acquisition_window_ms: int = Field(1000, ge=300, le=5000)
+    dispersion_tolerance_pct: float = Field(2.5, ge=0.5, le=15)
+    min_valid_ratio_pct: float = Field(75.0, ge=10, le=100)
+    inattention_change_s: float = Field(5.0, ge=1, le=60)
+    skip_offer_delay_s: float = Field(17.0, ge=3, le=120)
+    reward_duration_ms: int = Field(800, ge=200, le=5000)
+    reward_sound: bool = True
+    show_debug_overlay: bool = False
 
 
 class ConfigModel(BaseModel):
@@ -27,6 +49,7 @@ class ConfigModel(BaseModel):
     tts_pitch: float = 0.0
     tts_speaking_rate: float = 1.0
     eye_tracking: EyeTrackingConfig = EyeTrackingConfig()
+    calibration: CalibrationConfig = CalibrationConfig()
 
 
 class ConfigResponse(BaseModel):
@@ -46,3 +69,4 @@ class ConfigResponse(BaseModel):
     tts_pitch: float
     tts_speaking_rate: float
     eye_tracking: EyeTrackingConfig
+    calibration: CalibrationConfig

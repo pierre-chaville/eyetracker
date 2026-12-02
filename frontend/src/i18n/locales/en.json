@@ -204,6 +204,77 @@
       "dwellTimeDescription": "Time in seconds the user must look at a cell before it is selected",
       "dwellTimeRangeError": "Dwell time must be between 0.5 and 10.0 seconds"
     },
+    "calibration": {
+      "title": "Calibration",
+      "intro": "Settings of the calibration procedure. Sizes are a percentage of the screen height. The detection zone is a circle around the true target: the gaze (still calibrated on another person) may be offset, it only has to fall inside this zone.",
+      "resetDefaults": "Default values",
+      "default": "default",
+      "rangeError": "\"{field}\" must be between {min} and {max}",
+      "units": {
+        "pctHeight": "% screen height",
+        "ms": "ms",
+        "s": "s",
+        "pct": "%"
+      },
+      "fields": {
+        "target_animated_diameter_pct": {
+          "label": "Animated target diameter",
+          "description": "Size of the attracting flower."
+        },
+        "target_fixation_diameter_pct": {
+          "label": "Stabilized target diameter",
+          "description": "Size of the shrunk target during measurement."
+        },
+        "detection_radius_pct": {
+          "label": "Detection zone radius",
+          "description": "Circle around the true target in which the gaze must fall to count as \"on target\"."
+        },
+        "travel_duration_ms": {
+          "label": "Travel between two points",
+          "description": "Duration of the glide from one point to the next (0 = instant jump)."
+        },
+        "min_fixation_ms": {
+          "label": "Minimum detected fixation",
+          "description": "Continuous time inside the detection zone before the target starts shrinking."
+        },
+        "stabilization_ms": {
+          "label": "Stabilization before acquisition",
+          "description": "Duration of the shrinking before measurements start."
+        },
+        "acquisition_window_ms": {
+          "label": "Acquisition window",
+          "description": "Duration during which gaze samples are recorded."
+        },
+        "dispersion_tolerance_pct": {
+          "label": "Tolerated radial dispersion around the median",
+          "description": "Samples farther from the window median are rejected."
+        },
+        "min_valid_ratio_pct": {
+          "label": "Minimum proportion of valid samples",
+          "description": "Below this, the acquisition window is restarted."
+        },
+        "inattention_change_s": {
+          "label": "Change animation on inattention",
+          "description": "The flower changes colors and motion if it is not looked at for this long."
+        },
+        "skip_offer_delay_s": {
+          "label": "Delay before offering to skip the point",
+          "description": "A \"Skip this point\" button then appears (→ or space key skips at any time)."
+        },
+        "reward_duration_ms": {
+          "label": "Reward animation duration",
+          "description": "Display time of the green check after a successful measurement."
+        },
+        "reward_sound": {
+          "label": "Reward sound",
+          "description": "Plays a short melody when a point is completed."
+        },
+        "show_debug_overlay": {
+          "label": "Show detection zone and gaze",
+          "description": "For the caregiver: shows the detection circle, the raw gaze point and the current step. May distract the user."
+        }
+      }
+    },
     "tts": {
       "title": "Text-to-Speech Settings",
       "language": "Language",
@@ -274,7 +345,10 @@
     "coefficientsSaved": "Affine coefficients saved",
     "reviewTitle": "Calibration precision",
     "reviewHint": "Cyan dots are raw gaze samples. Amber circles are centered on the geometric median gaze; diameter is twice the median distance to that center (tighter = more consistent). White cross is the calibration target.",
-    "reviewDone": "Done"
+    "reviewDone": "Done",
+    "skipPoint": "Skip this point",
+    "stop": "Stop",
+    "notEnoughPoints": "Only {count} point(s) succeeded: at least {min} are needed. The previous calibration was kept."
   },
   "communicate": {
     "speechToText": "Intelligent Eye Communication",
