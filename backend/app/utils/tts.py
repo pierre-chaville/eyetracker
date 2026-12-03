@@ -20,10 +20,10 @@ def resolve_google_credentials() -> Optional[str]:
 
 def resolve_tts_provider(config: ConfigModel) -> str:
     """Select the best available TTS provider."""
-    if resolve_google_credentials():
-        return "google"
     if os.getenv("ELEVEN_LABS_API_KEY") and os.getenv("ELEVEN_LABS_VOICE_ID"):
         return "elevenlabs"
+    if resolve_google_credentials():
+        return "google"
     if config.provider == "openai" and os.getenv("OPENAI_API_KEY"):
         return "openai"
     return "pyttsx3"
