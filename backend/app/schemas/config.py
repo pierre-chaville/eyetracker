@@ -12,6 +12,13 @@ class EyeTrackingConfig(BaseModel):
 
     eye_used: str = "both"
     dwell_time: float = 2.0
+    # Communication grid dwell feedback (ranges mirrored in frontend Setup.vue)
+    dwell_feedback: str = "fill_bottom"  # fill_bottom | fill_center | ring
+    dwell_start_delay_ms: int = 300  # gaze must stay this long before a cell starts filling
+    dwell_grace_ms: int = 250  # gaze may leave a cell this long: progress decays, not reset
+    selection_cooldown_ms: int = 750  # no new selection right after one
+    selection_sound: bool = True
+    show_gaze_cursor: bool = False
 
 
 class CalibrationConfig(BaseModel):

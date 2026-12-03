@@ -11,6 +11,7 @@ from app.utils.logging import get_logger
 
 logger = get_logger()
 BASE_DIR = Path(__file__).resolve().parents[1]
+DWELL_FEEDBACK_MODES = ("fill_bottom", "fill_center", "ring")
 
 
 def _config_file_path() -> Path:
@@ -95,5 +96,15 @@ class ConfigService:
                 raise ConfigValidationError("eye_used must be one of: left, right, both")
             if config.eye_tracking.dwell_time < 0:
                 raise ConfigValidationError("dwell_time must be a positive number")
+            if config.eye_tracking.dwell_feedback not in DWELL_FEEDBACK_MODES:
+                raise ConfigValidationError(
+                    f"dwell_feedback must be one of: {', '.join(DWELL_FEEDBACK_MODES)}"
+                )
+            if not 0 <= config.eye_tracking.dwell_start_delay_ms <= 2000:
+                raise ConfigValidationError("dwell_start_delay_ms must be between 0 and 2000")
+            if not 0 <= config.eye_tracking.dwell_grace_ms <= 1000:
+                raise ConfigValidationError("dwell_grace_ms must be between 0 and 1000")
+            if not 0 <= config.eye_tracking.selection_cooldown_ms <= 3000:
+                raise ConfigValidationError("selection_cooldown_ms must be between 0 and 3000")
         save_config(config)
         return ConfigResponse(**config.model_dump())

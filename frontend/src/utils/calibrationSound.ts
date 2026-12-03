@@ -48,3 +48,13 @@ export function playRewardSound(): void {
     playNote(ctx, freq, t0 + i * 0.09, i === notes.length - 1 ? 0.5 : 0.18, 0.25)
   })
 }
+
+/** Short bright "pop" confirming a selection in the communication grid (G5 → C6). */
+export function playSelectionSound(): void {
+  const ctx = getContext()
+  if (!ctx) return
+  if (ctx.state === 'suspended') void ctx.resume()
+  const t0 = ctx.currentTime + 0.005
+  playNote(ctx, 783.99, t0, 0.09, 0.3)
+  playNote(ctx, 1046.5, t0 + 0.06, 0.22, 0.3)
+}

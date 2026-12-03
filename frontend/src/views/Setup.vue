@@ -277,6 +277,136 @@
               {{ $t('setup.eyeTracking.dwellTimeDescription') }}
             </p>
           </div>
+
+          <h3 class="pt-2 text-lg font-semibold text-gray-900 dark:text-white">
+            {{ $t('setup.eyeTracking.gridTitle') }}
+          </h3>
+
+          <!-- Dwell progress feedback -->
+          <div class="mb-4">
+            <label for="dwell-feedback" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+              {{ $t('setup.eyeTracking.dwellFeedback') }}
+            </label>
+            <select
+              id="dwell-feedback"
+              v-model="config.eye_tracking.dwell_feedback"
+              :disabled="!isEditMode"
+              class="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:bg-gray-100 dark:disabled:bg-gray-800 disabled:cursor-not-allowed"
+            >
+              <option value="fill_bottom">{{ $t('setup.eyeTracking.dwellFeedbackFillBottom') }}</option>
+              <option value="fill_center">{{ $t('setup.eyeTracking.dwellFeedbackFillCenter') }}</option>
+              <option value="ring">{{ $t('setup.eyeTracking.dwellFeedbackRing') }}</option>
+            </select>
+            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              {{ $t('setup.eyeTracking.dwellFeedbackDescription') }}
+            </p>
+          </div>
+
+          <!-- Start delay before filling -->
+          <div class="mb-4">
+            <label for="dwell-start-delay" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+              {{ $t('setup.eyeTracking.dwellStartDelay') }}: {{ config.eye_tracking.dwell_start_delay_ms }} ms
+            </label>
+            <input
+              id="dwell-start-delay"
+              v-model.number="config.eye_tracking.dwell_start_delay_ms"
+              type="range"
+              min="0"
+              max="2000"
+              step="50"
+              :disabled="!isEditMode"
+              class="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-lg appearance-none disabled:cursor-not-allowed"
+              :class="isEditMode ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'"
+            />
+            <div class="flex justify-between text-xs text-gray-500 dark:text-gray-400 mt-1">
+              <span>0 ms</span>
+              <span>300 ms</span>
+              <span>2000 ms</span>
+            </div>
+            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              {{ $t('setup.eyeTracking.dwellStartDelayDescription') }}
+            </p>
+          </div>
+
+          <!-- Grace period -->
+          <div class="mb-4">
+            <label for="dwell-grace" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+              {{ $t('setup.eyeTracking.dwellGrace') }}: {{ config.eye_tracking.dwell_grace_ms }} ms
+            </label>
+            <input
+              id="dwell-grace"
+              v-model.number="config.eye_tracking.dwell_grace_ms"
+              type="range"
+              min="0"
+              max="1000"
+              step="50"
+              :disabled="!isEditMode"
+              class="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-lg appearance-none disabled:cursor-not-allowed"
+              :class="isEditMode ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'"
+            />
+            <div class="flex justify-between text-xs text-gray-500 dark:text-gray-400 mt-1">
+              <span>0 ms</span>
+              <span>250 ms</span>
+              <span>1000 ms</span>
+            </div>
+            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              {{ $t('setup.eyeTracking.dwellGraceDescription') }}
+            </p>
+          </div>
+
+          <!-- Cooldown after a selection -->
+          <div class="mb-4">
+            <label for="selection-cooldown" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+              {{ $t('setup.eyeTracking.selectionCooldown') }}: {{ config.eye_tracking.selection_cooldown_ms }} ms
+            </label>
+            <input
+              id="selection-cooldown"
+              v-model.number="config.eye_tracking.selection_cooldown_ms"
+              type="range"
+              min="0"
+              max="3000"
+              step="50"
+              :disabled="!isEditMode"
+              class="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-lg appearance-none disabled:cursor-not-allowed"
+              :class="isEditMode ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'"
+            />
+            <div class="flex justify-between text-xs text-gray-500 dark:text-gray-400 mt-1">
+              <span>0 ms</span>
+              <span>750 ms</span>
+              <span>3000 ms</span>
+            </div>
+            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              {{ $t('setup.eyeTracking.selectionCooldownDescription') }}
+            </p>
+          </div>
+
+          <!-- Sound and cursor -->
+          <div class="mb-4 space-y-3">
+            <label class="flex items-start gap-3">
+              <input
+                v-model="config.eye_tracking.selection_sound"
+                type="checkbox"
+                :disabled="!isEditMode"
+                class="mt-1 w-5 h-5 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+              />
+              <span>
+                <span class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ $t('setup.eyeTracking.selectionSound') }}</span>
+                <span class="block text-sm text-gray-500 dark:text-gray-400">{{ $t('setup.eyeTracking.selectionSoundDescription') }}</span>
+              </span>
+            </label>
+            <label class="flex items-start gap-3">
+              <input
+                v-model="config.eye_tracking.show_gaze_cursor"
+                type="checkbox"
+                :disabled="!isEditMode"
+                class="mt-1 w-5 h-5 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+              />
+              <span>
+                <span class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ $t('setup.eyeTracking.showGazeCursor') }}</span>
+                <span class="block text-sm text-gray-500 dark:text-gray-400">{{ $t('setup.eyeTracking.showGazeCursorDescription') }}</span>
+              </span>
+            </label>
+          </div>
               </div>
             </TabPanel>
 
@@ -787,10 +917,7 @@ interface AppConfig {
   tts_provider: string
   tts_voice_name: string
   tts_speaking_rate: number
-  eye_tracking: {
-    eye_used: string
-    dwell_time: number
-  }
+  eye_tracking: EyeTrackingSettings
   calibration: CalibrationSettings
   /** Fields not edited on this page (kept so saving does not reset them) */
   [key: string]: unknown
@@ -859,6 +986,30 @@ const testTtsVoice = async () => {
   }
 };
 
+type DwellFeedback = 'fill_bottom' | 'fill_center' | 'ring';
+
+interface EyeTrackingSettings {
+  eye_used: string
+  dwell_time: number
+  dwell_feedback: DwellFeedback
+  dwell_start_delay_ms: number
+  dwell_grace_ms: number
+  selection_cooldown_ms: number
+  selection_sound: boolean
+  show_gaze_cursor: boolean
+}
+
+const DEFAULT_EYE_TRACKING: EyeTrackingSettings = {
+  eye_used: 'both',
+  dwell_time: 2.0,
+  dwell_feedback: 'fill_bottom',
+  dwell_start_delay_ms: 300,
+  dwell_grace_ms: 250,
+  selection_cooldown_ms: 750,
+  selection_sound: true,
+  show_gaze_cursor: false,
+};
+
 const cloneConfig = (c: AppConfig): AppConfig => JSON.parse(JSON.stringify(c)) as AppConfig;
 
 const config = ref<AppConfig>({
@@ -873,10 +1024,7 @@ const config = ref<AppConfig>({
   tts_provider: '',
   tts_voice_name: DEFAULT_TTS_VOICE,
   tts_speaking_rate: 1.0,
-  eye_tracking: {
-    eye_used: 'both',
-    dwell_time: 2.0,
-  },
+  eye_tracking: { ...DEFAULT_EYE_TRACKING },
   calibration: { ...DEFAULT_CALIBRATION_SETTINGS },
 });
 
@@ -934,10 +1082,7 @@ const loadConfig = async () => {
       tts_provider: data.tts_provider || '',
       tts_voice_name: data.tts_voice_name || DEFAULT_TTS_VOICE,
       tts_speaking_rate: data.tts_speaking_rate ?? 1.0,
-      eye_tracking: {
-        eye_used: data.eye_tracking?.eye_used || 'both',
-        dwell_time: data.eye_tracking?.dwell_time ?? 2.0,
-      },
+      eye_tracking: { ...DEFAULT_EYE_TRACKING, ...(data.eye_tracking ?? {}) },
       calibration: normalizeCalibrationSettings(data.calibration),
     };
     delete loadedConfig.prompt; // legacy key, migrated to communicate_prompt
@@ -1115,31 +1260,31 @@ const saveConfig = async () => {
     saving.value = true;
     error.value = null;
     successMessage.value = null;
-    
+
     // Validate temperature
     if (config.value.temperature < 0 || config.value.temperature > 2) {
       error.value = t('setup.temperatureRangeError');
       return;
     }
-    
+
     // Validate TTS model and voice
     if (!config.value.tts_model.trim() || !config.value.tts_voice_name.trim()) {
       error.value = t('setup.tts.voiceRequiredError');
       return;
     }
-    
+
     // Validate TTS speaking rate
     if (config.value.tts_speaking_rate < 0.25 || config.value.tts_speaking_rate > 4.0) {
       error.value = t('setup.tts.speakingRateRangeError');
       return;
     }
-    
+
     // Validate eye tracking dwell time
     if (config.value.eye_tracking.dwell_time < 0.5 || config.value.eye_tracking.dwell_time > 10.0) {
       error.value = t('setup.eyeTracking.dwellTimeRangeError');
       return;
     }
-    
+
     // Validate calibration settings
     const invalidField = findInvalidCalibrationField(config.value.calibration);
     if (invalidField) {
@@ -1155,10 +1300,10 @@ const saveConfig = async () => {
     // Update original config to match saved config
     originalConfig.value = cloneConfig(config.value);
     successMessage.value = t('setup.saveSuccess');
-    
+
     // Exit edit mode after successful save
     isEditMode.value = false;
-    
+
     // Clear success message after 3 seconds
     setTimeout(() => {
       successMessage.value = null;

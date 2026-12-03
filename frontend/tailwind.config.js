@@ -7,6 +7,17 @@ export default {
   darkMode: 'class', // Enable class-based dark mode
   theme: {
     extend: {
+      keyframes: {
+        // Communication grid: a selected cell briefly swells then settles
+        'selection-pop': {
+          '0%': { transform: 'scale(1)' },
+          '40%': { transform: 'scale(1.06)' },
+          '100%': { transform: 'scale(1)' },
+        },
+      },
+      animation: {
+        'selection-pop': 'selection-pop 450ms ease-out',
+      },
       colors: {
         primary: {
           50: '#f0f9ff',
