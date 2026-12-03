@@ -10,6 +10,9 @@
       // Always use explicit theme preference, ignore system/browser preference
       (function() {
         const savedTheme = localStorage.getItem('theme');
+        // Background before the app CSS loads (Vite injects it late in dev): no white flash.
+        // Matches Tailwind gray-900 (dark pages) / gray-50 (light pages); body covers it afterwards.
+        document.documentElement.style.backgroundColor = savedTheme === 'dark' ? '#111827' : '#f9fafb';
         
         // Explicitly set theme based on saved preference, default to light
         if (savedTheme === 'dark') {

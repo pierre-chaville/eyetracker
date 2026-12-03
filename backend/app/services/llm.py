@@ -24,6 +24,8 @@ from app.utils.retry import async_with_retry_and_timing
 
 logger = get_logger(__name__)
 
+SUPPORTED_PROVIDERS = ("openai", "anthropic", "openrouter")
+
 
 def _extract_message_text(content: Any) -> str:
     """Normalize LLM message content to a single string (OpenAI / Anthropic / LC)."""
@@ -74,8 +76,9 @@ class LLMService:
         Initialize the LLM service.
 
         Args:
-            provider: "openai" or "anthropic".
-            model: Model name (e.g. "gpt-4", "claude-3-opus-20240229").
+            provider: "openai", "anthropic" or "openrouter".
+            model: Model name (e.g. "gpt-4", "claude-3-opus-20240229", or for
+                OpenRouter "openai/gpt-6.2-sol").
             temperature: Sampling temperature (0.0 to 2.0).
         """
         self.provider = provider.lower()
@@ -114,8 +117,27 @@ class LLMService:
                 api_key=api_key,
                 request_timeout=timeout,
             )
+        if self.provider == "openrouter":
+            api_key = settings.openrouter_api_key
+            if not api_key:
+                raise ValueError(
+                    "OPENROUTER_API_KEY not set. Set it in .env or environment."
+                )
+            if not self.model:
+                raise ValueError(
+                    "Set the OpenRouter model in Setup (e.g. 'openai/gpt-6.2-sol')."
+                )
+            return ChatOpenAI(
+                model=self.model,
+                temperature=self.temperature,
+                api_key=api_key,
+                base_url=settings.openrouter_base_url,
+                request_timeout=settings.llm_request_timeout_seconds,
+                default_headers={"X-Title": "Eye Tracker"},
+            )
         raise ValueError(
-            f"Unsupported provider: {self.provider}. Supported: 'openai', 'anthropic'"
+            f"Unsupported provider: {self.provider}. "
+            f"Supported: {', '.join(SUPPORTED_PROVIDERS)}"
         )
 
     async def generate_choices(
@@ -159,7 +181,12 @@ class LLMService:
         print(user_notes)
         print(caregiver_description)
         print(current_text)
-        structured_llm = self._llm.with_structured_output(ChoicesOutput)
+        # Through OpenRouter, tool calling works on far more models than JSON-schema output.
+        structured_llm = (
+            self._llm.with_structured_output(ChoicesOutput, method="function_calling")
+            if self.provider == "openrouter"
+            else self._llm.with_structured_output(ChoicesOutput)
+        )
         chain = create_choices_chain(structured_llm)
 
         async def _invoke():
@@ -236,7 +263,7 @@ def get_llm_service(
     Get or create the global LLM service instance.
 
     Args:
-        provider: "openai" or "anthropic".
+        provider: "openai", "anthropic" or "openrouter".
         model: Model name.
         temperature: Sampling temperature.
 
@@ -258,4 +285,4 @@ def get_llm_service(
     return _llm_service
 
 
-__all__ = ["get_llm_service", "LLMService", "ChoiceResult"]
+__all__ = ["get_llm_service", "LLMService", "ChoiceResult", "SUPPORTED_PROVIDERS"]

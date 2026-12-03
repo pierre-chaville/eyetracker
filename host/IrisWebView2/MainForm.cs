@@ -10,13 +10,22 @@ namespace IrisWebView2;
 /// </summary>
 public sealed class MainForm : Form
 {
-    private readonly WebView2 _webView = new() { Dock = DockStyle.Fill };
+    // Dark until the page paints (matches the app's dark background, Tailwind gray-900),
+    // instead of the default white flash at start-up.
+    private static readonly Color StartupBackground = Color.FromArgb(17, 24, 39);
+
+    private readonly WebView2 _webView = new()
+    {
+        Dock = DockStyle.Fill,
+        DefaultBackgroundColor = StartupBackground,
+    };
     private readonly string _startUrl;
 
     public MainForm(string startUrl)
     {
         _startUrl = startUrl;
         Text = "Iris";
+        BackColor = StartupBackground;
         // No title bar / window chrome — use in-app Exit (or Alt+F4) to close.
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from app.schemas.config import ConfigModel, ConfigResponse
+from app.services.llm import SUPPORTED_PROVIDERS
 from app.settings import get_settings
 from app.utils.exceptions import ConfigSaveError, ConfigValidationError
 from app.utils.logging import get_logger
@@ -78,7 +79,7 @@ class ConfigService:
         return ConfigResponse(**config.model_dump())
 
     def update_config(self, config: ConfigModel) -> ConfigResponse:
-        valid_providers = ["openai", "anthropic", "google", "azure"]
+        valid_providers = list(SUPPORTED_PROVIDERS)
         if config.provider not in valid_providers:
             raise ConfigValidationError(
                 f"Invalid provider. Must be one of: {', '.join(valid_providers)}"

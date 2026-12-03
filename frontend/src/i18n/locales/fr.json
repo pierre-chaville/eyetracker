@@ -62,8 +62,7 @@
       "startCommunication": "Démarrer la Communication",
       "calibrate": "Calibrer",
       "practiceMode": "Mode Entraînement"
-    },
-    "footer": "© 2024 Suivi Oculaire. Construit avec soin pour la communauté du syndrome de Rett."
+    }
   },
   "eyeTracking": {
     "title": "Suivi Oculaire",
@@ -163,7 +162,9 @@
     "provider": "Fournisseur IA",
     "providerDescription": "Sélectionnez le fournisseur IA pour l'assistance linguistique",
     "model": "Modèle",
-    "modelPlaceholder": "ex: gpt-4, claude-3-opus, gemini-pro",
+    "modelPlaceholder": "ex: gpt-4, claude-3-opus",
+    "modelPlaceholderOpenRouter": "ex: openai/gpt-6.2-sol",
+    "modelDescriptionOpenRouter": "Identifiant OpenRouter au format fournisseur/modèle (liste sur openrouter.ai/models). Clé OPENROUTER_API_KEY dans backend/.env.",
     "modelDescription": "Le modèle spécifique à utiliser du fournisseur sélectionné",
     "temperature": "Température",
     "temperatureDescription": "Contrôle le caractère aléatoire des réponses (0 = déterministe, 2 = très créatif)",

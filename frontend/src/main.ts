@@ -16,3 +16,6 @@ if (savedTheme === 'dark') {
 }
 
 createApp(App).use(router).use(i18n).mount('#app')
+
+// App CSS is loaded now: drop the start-up background set in index.html so theme switches apply.
+document.documentElement.style.removeProperty('background-color')

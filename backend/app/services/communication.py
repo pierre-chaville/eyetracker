@@ -241,7 +241,7 @@ class CommunicationSessionService:
 
     async def run_ai_analysis(self, session_id: int) -> CommunicationSessionRead:
         """Build session payload, call LLM with setup prompt_session_analysis, store Markdown."""
-        from app.services.llm import get_llm_service
+        from app.services.llm import SUPPORTED_PROVIDERS, get_llm_service
 
         session = await self._session.get(CommunicationSession, session_id)
         if not session:
@@ -260,9 +260,10 @@ class CommunicationSessionService:
         if not system_prompt:
             system_prompt = _DEFAULT_SESSION_ANALYSIS_PROMPT
 
-        if config.provider not in ("openai", "anthropic"):
+        if config.provider not in SUPPORTED_PROVIDERS:
             raise ValueError(
-                "Session analysis requires AI provider 'openai' or 'anthropic' in Setup."
+                f"Session analysis requires one of these AI providers in Setup: "
+                f"{', '.join(SUPPORTED_PROVIDERS)}."
             )
 
         session_payload = {
