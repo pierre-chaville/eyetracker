@@ -61,6 +61,38 @@
               </button>
             </div>
           </div>
+
+          <!-- Number of choice cells (also keys 2 / 4 / 6 / 8 during a session) -->
+          <div>
+            <p id="choice-count-label" class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+              {{ $t('communicate.choiceCountLabel') }}
+            </p>
+            <div
+              role="radiogroup"
+              aria-labelledby="choice-count-label"
+              class="grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-3xl"
+            >
+              <button
+                v-for="count in CHOICE_COUNTS"
+                :key="count"
+                type="button"
+                role="radio"
+                :aria-checked="choiceCount === count"
+                class="rounded-xl border-2 px-5 py-4 text-center transition-all min-h-[4rem] touch-manipulation active:scale-[0.99]"
+                :class="choiceCount === count
+                  ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/25 ring-2 ring-primary-400/40'
+                  : 'border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 hover:border-primary-300 dark:hover:border-primary-600'"
+                @click="setChoiceCount(count)"
+              >
+                <span class="text-lg font-semibold text-gray-900 dark:text-white">
+                  {{ $t('communicate.choiceCountOption', { count }) }}
+                </span>
+              </button>
+            </div>
+            <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
+              {{ $t('communicate.choiceCountHint') }}
+            </p>
+          </div>
         </div>
         
         <!-- Status Messages -->
@@ -396,6 +428,15 @@ watch(sttError, (value) => {
 // AAC pictogram mode
 const aacMode = ref(false);
 
+// Number of choice cells in the grid (2 / 4 / 6 / 8), remembered between sessions
+const CHOICE_COUNTS = [2, 4, 6, 8] as const;
+type ChoiceCount = (typeof CHOICE_COUNTS)[number];
+const CHOICE_COUNT_STORAGE_KEY = 'communicateChoiceCount';
+const isChoiceCount = (value: number): value is ChoiceCount =>
+  (CHOICE_COUNTS as readonly number[]).includes(value);
+const storedChoiceCount = Number(localStorage.getItem(CHOICE_COUNT_STORAGE_KEY));
+const choiceCount = ref<ChoiceCount>(isChoiceCount(storedChoiceCount) ? storedChoiceCount : 8);
+
 // Searching state (backend generating choices)
 const isSearching = ref(false);
 
@@ -461,19 +502,28 @@ const gridContainerStyle = computed(() => {
   return {};
 });
 
+// With 2 cells only the middle row is used (left / center text / right): make it tall
+// so the two targets are as large as possible for eye tracking.
+const gridTemplateRows = computed(() =>
+  choiceCount.value === 2
+    ? 'minmax(0, 1fr) minmax(0, 3fr) minmax(0, 1fr)'
+    : 'repeat(3, minmax(0, 1fr))'
+);
+
 const gridStyle = computed(() => {
   const gap = gridGap.value;
   if (isFullscreen.value) {
     return {
       gap: `${gap}px`,
       gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-      gridTemplateRows: 'repeat(3, minmax(0, 1fr))',
+      gridTemplateRows: gridTemplateRows.value,
       width: '100%',
       height: '100%',
     };
   }
   return {
     gap: `${gap}px`,
+    gridTemplateRows: gridTemplateRows.value,
     aspectRatio: '4 / 3',
   };
 });
@@ -497,16 +547,17 @@ const getCellPositions = (count) => {
   return mappings[count] || [];
 };
 
+// Cells follow the selected layout; choices fill them in order (most likely first).
 const shouldShowCell = (cellNumber) => {
   if (cellNumber === 5) return false; // Center cell is always shown separately
-  const positions = getCellPositions(choices.value.length);
-  return positions.includes(cellNumber);
+  const index = getCellPositions(choiceCount.value).indexOf(cellNumber);
+  return index >= 0 && index < choices.value.length;
 };
 
 const getChoiceForCell = (cellNumber) => {
-  const positions = getCellPositions(choices.value.length);
+  const positions = getCellPositions(choiceCount.value);
   const index = positions.indexOf(cellNumber);
-  return index >= 0 ? choices.value[index] : null;
+  return index >= 0 ? choices.value[index] ?? null : null;
 };
 
 const isCellHighlighted = (cellNumber) => {
@@ -777,6 +828,7 @@ const loadChoices = async () => {
       sessionId: sessionId.value,
       stepNumber: sessionId.value ? stepNumber.value : null,
       aacMode: aacMode.value,
+      choiceCount: choiceCount.value,
       signal,
     });
 
@@ -932,6 +984,31 @@ const resumeSTT = async () => {
 };
 
 // Select a choice
+/** Change the number of cells; during a session, ask the LLM again for that many choices. */
+const setChoiceCount = (count: ChoiceCount) => {
+  if (count === choiceCount.value) return;
+  choiceCount.value = count;
+  localStorage.setItem(CHOICE_COUNT_STORAGE_KEY, String(count));
+  stopDwelling();
+  highlightedCell.value = null;
+  if (isActive.value) {
+    void loadChoices();
+  }
+};
+
+/** Caregiver shortcut: keys 2, 4, 6, 8 (top row or numpad) switch the grid during a session. */
+const handleChoiceCountKey = (event: KeyboardEvent) => {
+  if (!isActive.value || event.ctrlKey || event.altKey || event.metaKey) return;
+  const target = event.target as HTMLElement | null;
+  if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) {
+    return;
+  }
+  const count = Number(event.key);
+  if (!isChoiceCount(count)) return;
+  event.preventDefault();
+  setChoiceCount(count);
+};
+
 const selectChoice = async (choice, activationMode: 'click' | 'gaze_dwell' = 'click', dwellTimeMs: number | null = null) => {
   if (!choice || !isActive.value) return;
   
@@ -1338,6 +1415,9 @@ onMounted(() => {
   
   // Listen for window resize to update grid
   window.addEventListener('resize', updateGridSize);
+
+  // Keys 2 / 4 / 6 / 8 change the number of choice cells during a session
+  window.addEventListener('keydown', handleChoiceCountKey);
   
   // Listen for fullscreen changes
   const handleFullscreenChange = () => {
@@ -1388,6 +1468,7 @@ onBeforeUnmount(() => {
   
   // Remove window resize listener
   window.removeEventListener('resize', updateGridSize);
+  window.removeEventListener('keydown', handleChoiceCountKey);
   
   // Remove fullscreen event listeners
   if (fullscreenChangeHandlers && fullscreenChangeHandlers.length > 0) {

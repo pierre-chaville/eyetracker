@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class GazePoint(BaseModel):
@@ -68,3 +68,9 @@ class ChoicesRequest(BaseModel):
     session_id: Optional[int] = None
     step_number: Optional[int] = None
     aac_mode: Optional[bool] = False
+    choice_count: Optional[int] = Field(
+        default=None,
+        ge=2,
+        le=8,
+        description="Number of grid cells for choices (communication grid); the LLM must fill them",
+    )

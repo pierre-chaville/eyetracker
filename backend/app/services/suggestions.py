@@ -102,6 +102,19 @@ class SuggestionsService:
                     "Suggest 2-8 short phrases the user might want to say."
                 )
 
+            choice_count = request.choice_count if mode == "communication" else None
+            if choice_count:
+                system_prompt += (
+                    f"\n\nIMPORTANT: The communication grid currently has exactly "
+                    f"{choice_count} cells. Propose exactly {choice_count} choices "
+                    f"(this overrides any other number of choices given above)."
+                )
+                if choice_count == 2:
+                    system_prompt += (
+                        " With only 2 cells, give the two most likely opposite or "
+                        "alternative answers (for example yes / no, or option A / option B)."
+                    )
+
             if aac_mode:
                 system_prompt += (
                     "\n\nIMPORTANT: For each choice, also provide 1-3 simple "
@@ -131,6 +144,9 @@ class SuggestionsService:
                 }
                 for c in llm_choices
             ]
+            if choice_count and len(items) > choice_count:
+                # Choices are sorted by probability: keep the most likely ones.
+                items = items[:choice_count]
 
             if request.session_id is not None and request.step_number is not None:
                 await self._persist_session_step(request, items)
@@ -138,7 +154,10 @@ class SuggestionsService:
             return items
         except Exception:
             logger.exception("Error generating suggestions (mode=%s)", mode)
-            return _FALLBACK_CHOICES.copy()
+            fallback = _FALLBACK_CHOICES.copy()
+            if mode == "communication" and request.choice_count:
+                fallback = fallback[: request.choice_count]
+            return fallback
 
     async def _persist_session_step(
         self,

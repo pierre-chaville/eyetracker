@@ -59,6 +59,7 @@ export const communicationAPI = {
     sessionId?: number | null
     stepNumber?: number | null
     aacMode?: boolean
+    choiceCount?: number | null
     signal?: AbortSignal
   } = {}): Promise<ChoicesResponse> {
     const {
@@ -69,9 +70,11 @@ export const communicationAPI = {
       sessionId = null,
       stepNumber = null,
       aacMode = false,
+      choiceCount = null,
       signal,
     } = options
     const response = await apiClient.post<ChoicesResponse>('/communication/choices', {
+      choice_count: choiceCount,
       conversation_history: conversationHistory,
       user_id: userId,
       caregiver_id: caregiverId,
