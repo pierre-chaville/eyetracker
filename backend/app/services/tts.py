@@ -1,414 +1,263 @@
 """
-Text-to-Speech service for generating audio from text.
-Supports multiple TTS providers.
+Text-to-Speech service: speech synthesis through OpenRouter (POST /audio/speech).
+
+The model (e.g. mistralai/voxtral-mini-tts-3-0) and voice (e.g. fr_marie_happy) come from
+the Setup page (config.json). Generated audio is cached on disk and played on the backend.
 """
 from __future__ import annotations
 
-import asyncio
-import base64
 import hashlib
 import os
 import tempfile
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+import httpx
 import pygame
 
+from app.http_client import get_httpx_client
+from app.settings import Settings, get_settings
+from app.utils.exceptions import TTSConfigurationError, TTSProviderError
 from app.utils.logging import get_logger
+from app.utils.retry import async_with_retry_and_timing
 
 logger = get_logger(__name__)
 
+AUDIO_FORMAT = "mp3"
+_MODELS_CACHE_SECONDS = 3600
+_RETRY_STATUS = {408, 429, 500, 502, 503, 504, 524, 529}
+
+
+@dataclass(frozen=True)
+class SpeechOptions:
+    """Parameters of one synthesis request."""
+
+    model: str
+    voice: str
+    speed: float = 1.0
+    provider: str = ""
+
+
+@dataclass(frozen=True)
+class TTSModelInfo:
+    """A speech model offered by OpenRouter, with its voices."""
+
+    id: str
+    name: str
+    voices: list[str]
+
+
+def _should_retry(exc: BaseException) -> bool:
+    if isinstance(exc, httpx.RequestError):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in _RETRY_STATUS
+    return False
+
+
+def _error_detail(response: httpx.Response) -> str:
+    try:
+        data = response.json()
+        error = data.get("error") if isinstance(data, dict) else None
+        message = error.get("message") if isinstance(error, dict) else None
+        if message:
+            return f"{response.status_code}: {message}"
+    except ValueError:
+        pass
+    return f"{response.status_code}: {(response.text or '')[:200]}"
+
 
 class TTSService:
-    """Service for text-to-speech conversion"""
+    """Speech synthesis through the OpenRouter audio API, with a filesystem cache."""
 
-    def __init__(self, provider: str = "pyttsx3", cache_enabled: bool = True):
-        """
-        Initialize TTS service.
+    def __init__(self, settings: Settings, cache_dir: Optional[Path] = None) -> None:
+        self._settings = settings
+        self.cache_dir = cache_dir
+        if self.cache_dir is not None:
+            self.cache_dir.mkdir(exist_ok=True)
+        self._models_cache: Optional[tuple[float, list[TTSModelInfo]]] = None
+
+    # ------------------------------------------------------------------ cache
+
+    def _cache_path(self, text: str, options: SpeechOptions) -> Optional[Path]:
+        if self.cache_dir is None:
+            return None
+        key_data = (
+            f"openrouter:{options.model}:{options.voice}:{options.speed:.2f}:"
+            f"{options.provider}:{text}"
+        )
+        key = hashlib.sha256(key_data.encode("utf-8")).hexdigest()
+        subdir = self.cache_dir / key[:2]
+        subdir.mkdir(exist_ok=True)
+        return subdir / f"{key}.{AUDIO_FORMAT}"
+
+    @staticmethod
+    def _load_from_cache(path: Optional[Path]) -> Optional[bytes]:
+        try:
+            if path is not None and path.exists():
+                data = path.read_bytes()
+                logger.debug("TTS cache hit: %s bytes", len(data))
+                return data
+        except OSError as exc:
+            logger.warning("TTS cache load failed: %s", exc, exc_info=True)
+        return None
+
+    @staticmethod
+    def _save_to_cache(path: Optional[Path], data: bytes) -> None:
+        try:
+            if path is not None:
+                path.write_bytes(data)
+        except OSError as exc:
+            logger.warning("TTS cache save failed: %s", exc, exc_info=True)
+
+    # ------------------------------------------------------------------ HTTP
+
+    def _base_url(self) -> str:
+        return self._settings.openrouter_base_url.rstrip("/")
+
+    def _headers(self) -> dict[str, str]:
+        api_key = self._settings.openrouter_api_key
+        if not api_key:
+            raise TTSConfigurationError("OPENROUTER_API_KEY is not set in backend/.env")
+        return {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "X-Title": "Eye Tracker",
+        }
+
+    async def _request(
+        self, method: str, url: str, payload: Optional[dict[str, object]] = None
+    ) -> httpx.Response:
+        timeout = self._settings.http_timeout_seconds
+        headers = self._headers() if payload is not None else None
+        client = get_httpx_client()
+        if client is not None:
+            response = await client.request(
+                method, url, json=payload, headers=headers, timeout=timeout
+            )
+        else:
+            async with httpx.AsyncClient(timeout=timeout) as own_client:
+                response = await own_client.request(method, url, json=payload, headers=headers)
+        response.raise_for_status()
+        return response
+
+    # ------------------------------------------------------------------ public API
+
+    async def generate_speech(self, text: str, options: SpeechOptions) -> Optional[bytes]:
+        """Synthesize text to MP3 bytes.
 
         Args:
-            provider: "pyttsx3" (offline), "openai" (requires API key), "elevenlabs" (requires API key),
-                or "google" (requires API key)
-            cache_enabled: Whether to enable filesystem caching for TTS audio
+            text: Text to speak.
+            options: Model, voice, speed and optional OpenRouter provider routing.
+
+        Returns:
+            MP3 audio bytes, or None for empty text.
+
+        Raises:
+            TTSConfigurationError: API key, model or voice missing.
+            TTSProviderError: OpenRouter refused or failed the request.
         """
-        logger.info("Initializing TTS service", extra={"provider": provider})
-        self.provider = provider.lower()
-        self._engine = None
-        self.cache_enabled = cache_enabled
-
-        if self.cache_enabled:
-            backend_dir = Path(__file__).resolve().parents[2]
-            self.cache_dir = backend_dir / "tts_cache"
-            self.cache_dir.mkdir(exist_ok=True)
-            logger.debug("TTS cache directory: %s", self.cache_dir)
-        else:
-            self.cache_dir = None
-
-    def _init_pyttsx3(self):
-        """Initialize pyttsx3 engine"""
-        try:
-            import pyttsx3
-
-            self._engine = pyttsx3.init()
-            self._engine.setProperty("rate", 150)
-            self._engine.setProperty("volume", 0.9)
-        except ImportError:
-            raise ValueError("pyttsx3 is not installed. Install it with: pip install pyttsx3")
-
-    def _get_cache_key(
-        self,
-        text: str,
-        language: str,
-        voice_name: Optional[str],
-        pitch: Optional[float],
-        speaking_rate: Optional[float],
-    ) -> str:
-        """
-        Generate a cache key from text and TTS parameters.
-        """
-        key_data = (
-            f"{self.provider}:{text}:{language}:{voice_name or 'default'}:"
-            f"{pitch or 0.0}:{speaking_rate or 1.0}"
-        )
-        hash_obj = hashlib.sha256(key_data.encode("utf-8"))
-        return hash_obj.hexdigest()
-
-    def _get_cache_path(self, cache_key: str) -> Optional[Path]:
-        """Get the cache file path for a given cache key."""
-        if not self.cache_dir:
+        text = (text or "").strip()
+        if not text:
             return None
-        subdir = self.cache_dir / cache_key[:2]
-        subdir.mkdir(exist_ok=True)
-        return subdir / f"{cache_key}.mp3"
+        if not options.model or not options.voice:
+            raise TTSConfigurationError("TTS model and voice must be set in Setup > TTS")
 
-    def _load_from_cache(self, cache_path: Optional[Path]) -> Optional[bytes]:
-        """Load audio data from cache file."""
+        cache_path = self._cache_path(text, options)
+        cached = self._load_from_cache(cache_path)
+        if cached:
+            return cached
+
+        payload: dict[str, object] = {
+            "model": options.model,
+            "input": text,
+            "voice": options.voice,
+            "response_format": AUDIO_FORMAT,
+        }
+        # Only send speed when changed: models without speed control reject non-default values.
+        if abs(options.speed - 1.0) > 1e-3:
+            payload["speed"] = options.speed
+        if options.provider:
+            payload["provider"] = {"order": [options.provider], "allow_fallbacks": False}
+
         try:
-            if cache_path and cache_path.exists():
-                with open(cache_path, "rb") as file:
-                    audio_data = file.read()
-                logger.debug("TTS cache hit: %s bytes", len(audio_data))
-                return audio_data
-        except Exception as e:
-            logger.warning("TTS cache load failed: %s", e, exc_info=True)
-        return None
-
-    def _save_to_cache(self, cache_path: Optional[Path], audio_data: bytes) -> None:
-        """Save audio data to cache file."""
-        try:
-            if cache_path and self.cache_enabled:
-                with open(cache_path, "wb") as file:
-                    file.write(audio_data)
-                logger.debug("TTS cache saved: %s bytes", len(audio_data))
-        except Exception as e:
-            logger.warning("TTS cache save failed: %s", e, exc_info=True)
-
-    async def generate_speech(
-        self,
-        text: str,
-        language: str = "fr",
-        voice_name: Optional[str] = None,
-        pitch: Optional[float] = None,
-        speaking_rate: Optional[float] = None,
-    ) -> Optional[bytes]:
-        """
-        Generate speech audio from text.
-        """
-        if not text or not text.strip():
-            return None
-
-        if self.cache_enabled:
-            cache_key = self._get_cache_key(text, language, voice_name, pitch, speaking_rate)
-            cache_path = self._get_cache_path(cache_key)
-            cached_audio = self._load_from_cache(cache_path)
-            if cached_audio:
-                return cached_audio
-
-        audio_data = None
-        if self.provider == "pyttsx3":
-            audio_data = await asyncio.to_thread(
-                self._generate_with_pyttsx3, text
-            )
-        elif self.provider == "openai":
-            audio_data = await asyncio.to_thread(
-                self._generate_with_openai, text, language
-            )
-        elif self.provider == "elevenlabs":
-            audio_data = await self._generate_with_elevenlabs(text, language)
-        elif self.provider == "google":
-            audio_data = await asyncio.to_thread(
-                self._generate_with_google,
-                text,
-                language,
-                voice_name,
-                pitch,
-                speaking_rate,
-            )
-        else:
-            raise ValueError(f"Unsupported TTS provider: {self.provider}")
-
-        if audio_data and self.cache_enabled:
-            cache_key = self._get_cache_key(text, language, voice_name, pitch, speaking_rate)
-            cache_path = self._get_cache_path(cache_key)
-            self._save_to_cache(cache_path, audio_data)
-
-        return audio_data
-
-    def _generate_with_pyttsx3(self, text: str) -> Optional[bytes]:
-        """Generate speech using pyttsx3 (offline)"""
-        try:
-            if self._engine is None:
-                self._init_pyttsx3()
-
-            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp_file:
-                tmp_path = tmp_file.name
-
             try:
-                self._engine.save_to_file(text, tmp_path)
-                self._engine.runAndWait()
-                with open(tmp_path, "rb") as file:
-                    audio_data = file.read()
-                return audio_data
-            finally:
-                if os.path.exists(tmp_path):
-                    os.unlink(tmp_path)
+                response = await self._synthesize(options.model, payload)
+            except httpx.HTTPStatusError as exc:
+                # Some models (e.g. Voxtral) have no speed control and answer 400: speak anyway.
+                if "speed" not in payload or exc.response.status_code != 400:
+                    raise
+                logger.warning(
+                    "Model %s refused speed %s, retrying at normal speed",
+                    options.model,
+                    options.speed,
+                )
+                payload.pop("speed")
+                response = await self._synthesize(options.model, payload)
+        except httpx.HTTPStatusError as exc:
+            detail = _error_detail(exc.response)
+            logger.warning("OpenRouter TTS HTTP error %s", detail)
+            raise TTSProviderError(f"OpenRouter TTS error {detail}") from exc
+        except httpx.RequestError as exc:
+            logger.warning("OpenRouter TTS request failed: %s", exc)
+            raise TTSProviderError(f"OpenRouter TTS request failed: {exc}") from exc
 
-        except Exception as e:
-            logger.exception("Error generating speech with pyttsx3: %s", e)
-            return None
+        audio = response.content
+        content_type = response.headers.get("content-type", "")
+        if not audio or content_type.startswith("application/json"):
+            raise TTSProviderError(f"OpenRouter TTS returned no audio ({content_type})")
+        self._save_to_cache(cache_path, audio)
+        return audio
 
-    def _generate_with_openai(self, text: str, language: str = "en") -> Optional[bytes]:
-        """Generate speech using OpenAI TTS API (retry, timeout)."""
+    async def _synthesize(self, model: str, payload: dict[str, object]) -> httpx.Response:
+        return await async_with_retry_and_timing(
+            logger,
+            f"OpenRouter TTS {model}",
+            self._request,
+            "POST",
+            f"{self._base_url()}/audio/speech",
+            payload,
+            retry_if=_should_retry,
+        )
+
+    async def list_models(self) -> list[TTSModelInfo]:
+        """List OpenRouter speech models with their voices (cached for an hour)."""
+        now = time.monotonic()
+        if self._models_cache and now - self._models_cache[0] < _MODELS_CACHE_SECONDS:
+            return self._models_cache[1]
         try:
-            from openai import OpenAI
-
-            from app.settings import get_settings
-            from app.utils.retry import sync_with_retry_and_timing
-
-            settings = get_settings()
-            api_key = settings.openai_api_key
-            if not api_key:
-                raise ValueError(
-                    "OPENAI_API_KEY not set. Set it in .env or environment."
-                )
-
-            def _do_call() -> bytes:
-                client = OpenAI(
-                    api_key=api_key,
-                    timeout=settings.http_timeout_seconds,
-                )
-                response = client.audio.speech.create(
-                    model="tts-1",
-                    voice="nova",
-                    input=text,
-                    response_format="wav",
-                )
-                return response.content
-
-            return sync_with_retry_and_timing(
+            response = await async_with_retry_and_timing(
                 logger,
-                "OpenAI TTS",
-                (ConnectionError, TimeoutError, OSError),
-                _do_call,
-            )
-        except ImportError:
-            raise ValueError(
-                "openai package is not installed. Install it with: pip install openai"
-            )
-        except Exception as e:
-            logger.exception("Error generating speech with OpenAI: %s", e)
-            return None
-
-    async def _generate_with_elevenlabs(
-        self, text: str, language: str = "en"
-    ) -> Optional[bytes]:
-        """Generate speech using ElevenLabs API (httpx async, retry, timeout)."""
-        import httpx
-
-        from app.settings import get_settings
-        from app.utils.retry import async_with_retry_and_timing
-
-        settings = get_settings()
-        api_key = settings.eleven_labs_api_key
-        voice_id = settings.eleven_labs_voice_id
-
-        if not api_key:
-            raise ValueError(
-                "ELEVEN_LABS_API_KEY not set. Set it in .env or environment."
-            )
-        if not voice_id:
-            raise ValueError(
-                "ELEVEN_LABS_VOICE_ID not set. Set it in .env or environment."
-            )
-
-        url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
-        headers = {
-            "Accept": "audio/mpeg",
-            "Content-Type": "application/json",
-            "xi-api-key": api_key,
-        }
-        data = {
-            "text": text,
-            "model_id": "eleven_multilingual_v2",
-            "voice_settings": {"stability": 0.5, "similarity_boost": 0.75},
-        }
-        timeout = settings.http_timeout_seconds
-
-        def _should_retry(e: BaseException) -> bool:
-            if isinstance(e, httpx.RequestError):
-                return True
-            if isinstance(e, httpx.HTTPStatusError):
-                return e.response.status_code >= 500
-            return False
-
-        from app.http_client import get_httpx_client
-
-        shared_client = get_httpx_client()
-
-        async def _do_request() -> bytes:
-            if shared_client is not None:
-                response = await shared_client.post(
-                    url, json=data, headers=headers, timeout=timeout
-                )
-            else:
-                async with httpx.AsyncClient(timeout=timeout) as client:
-                    response = await client.post(
-                        url, json=data, headers=headers, timeout=timeout
-                    )
-            response.raise_for_status()
-            return response.content
-
-        try:
-            return await async_with_retry_and_timing(
-                logger,
-                "ElevenLabs TTS",
-                _do_request,
+                "OpenRouter list speech models",
+                self._request,
+                "GET",
+                f"{self._base_url()}/models?output_modalities=speech",
                 retry_if=_should_retry,
             )
-        except httpx.HTTPStatusError as e:
-            logger.warning(
-                "ElevenLabs TTS HTTP error: %s %s",
-                e.response.status_code,
-                (e.response.text or "")[:200],
-            )
-            return None
-        except httpx.RequestError as e:
-            logger.exception("ElevenLabs TTS request failed: %s", e)
-            return None
-        except Exception as e:
-            logger.exception("ElevenLabs TTS error: %s", e)
-            return None
+            data = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.warning("Could not list OpenRouter speech models: %s", exc)
+            raise TTSProviderError(f"Could not list OpenRouter speech models: {exc}") from exc
 
-    def _generate_with_google(
-        self,
-        text: str,
-        language: str = "fr",
-        voice_name: Optional[str] = None,
-        pitch: Optional[float] = None,
-        speaking_rate: Optional[float] = None,
-    ) -> Optional[bytes]:
-        """Generate speech using Google Cloud Text-to-Speech API (retry, timeout)."""
-        try:
-            from google.cloud import texttospeech
-
-            from app.settings import get_settings
-            from app.utils.retry import sync_with_retry_and_timing
-
-            settings = get_settings()
-            credentials_path = settings.google_application_credentials
-            if not credentials_path:
-                backend_dir = Path(__file__).resolve().parents[2]
-                default_path = backend_dir / "google.json"
-                if default_path.exists():
-                    credentials_path = str(default_path)
-                    os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = credentials_path
-                    logger.debug("Google TTS: using default credentials path")
-                else:
-                    raise ValueError(
-                        "Google Cloud credentials not found. Set "
-                        "GOOGLE_APPLICATION_CREDENTIALS in .env or place "
-                        "google.json in backend/"
-                    )
-            else:
-                credentials_path = str(credentials_path)
-
-            logger.debug(
-                "Google TTS request",
-                extra={"text_length": len(text), "language": language},
-            )
-
-            language_code_map = {
-                "en": "en-US",
-                "fr": "fr-FR",
-                "es": "es-ES",
-                "de": "de-DE",
-                "it": "it-IT",
-            }
-            google_language = language_code_map.get(language, "en-US")
-            resolved_voice = voice_name
-            if not resolved_voice:
-                voice_name_map = {
-                    "en-US": "en-US-Standard-B",
-                    "fr-FR": "fr-FR-Standard-B",
-                    "es-ES": "es-ES-Standard-B",
-                    "de-DE": "de-DE-Standard-B",
-                    "it-IT": "it-IT-Standard-B",
-                }
-                resolved_voice = voice_name_map.get(google_language, "en-US-Standard-B")
-
-            final_pitch = max(-20.0, min(20.0, pitch if pitch is not None else 0.0))
-            final_sr = max(0.25, min(4.0, speaking_rate if speaking_rate is not None else 1.0))
-
-            def _do_call() -> bytes:
-                client = texttospeech.TextToSpeechClient()
-                synthesis_input = texttospeech.SynthesisInput(text=text)
-                voice_params = texttospeech.VoiceSelectionParams(
-                    language_code=google_language,
-                    name=resolved_voice,
+        models: list[TTSModelInfo] = []
+        raw_models = data.get("data") if isinstance(data, dict) else None
+        for item in raw_models if isinstance(raw_models, list) else []:
+            if not isinstance(item, dict) or not item.get("id"):
+                continue
+            voices = item.get("supported_voices")
+            models.append(
+                TTSModelInfo(
+                    id=str(item["id"]),
+                    name=str(item.get("name") or item["id"]),
+                    voices=[str(v) for v in voices] if isinstance(voices, list) else [],
                 )
-                audio_config = texttospeech.AudioConfig(
-                    audio_encoding=texttospeech.AudioEncoding.MP3,
-                    speaking_rate=final_sr,
-                    pitch=final_pitch,
-                    volume_gain_db=0.0,
-                )
-                response = client.synthesize_speech(
-                    input=synthesis_input,
-                    voice=voice_params,
-                    audio_config=audio_config,
-                )
-                return response.audio_content
-
-            audio_data = sync_with_retry_and_timing(
-                logger,
-                "Google TTS",
-                (ConnectionError, TimeoutError, OSError),
-                _do_call,
             )
-            logger.debug("Google TTS: received %s bytes", len(audio_data))
-            return audio_data
-
-        except ImportError:
-            raise ValueError(
-                "google-cloud-texttospeech package is not installed. "
-                "Install it with: pip install google-cloud-texttospeech"
-            )
-        except Exception as e:
-            logger.exception("Error generating speech with Google Cloud TTS: %s", e)
-            return None
-
-    async def generate_speech_base64(
-        self, text: str, language: str = "en"
-    ) -> Optional[str]:
-        """
-        Generate speech and return as base64-encoded string.
-        """
-        audio_data = await self.generate_speech(text, language)
-        if audio_data:
-            return base64.b64encode(audio_data).decode("utf-8")
-        return None
+        models.sort(key=lambda m: m.name.lower())
+        self._models_cache = (now, models)
+        return models
 
     _playback_lock = threading.Lock()
 
@@ -492,17 +341,17 @@ class TTSService:
         logger.debug("TTS playback started in background (format: %s)", audio_format)
 
 
+
 _tts_service: Optional[TTSService] = None
 
 
-def get_tts_service(provider: str = "pyttsx3") -> TTSService:
-    """Get or create the global TTS service instance"""
+def get_tts_service() -> TTSService:
+    """Return the shared TTS service (one instance, so the playback lock is shared)."""
     global _tts_service
-
-    if _tts_service is None or _tts_service.provider != provider.lower():
-        _tts_service = TTSService(provider=provider)
-
+    if _tts_service is None:
+        backend_dir = Path(__file__).resolve().parents[2]
+        _tts_service = TTSService(settings=get_settings(), cache_dir=backend_dir / "tts_cache")
     return _tts_service
 
 
-__all__ = ["get_tts_service", "TTSService"]
+__all__ = ["AUDIO_FORMAT", "SpeechOptions", "TTSModelInfo", "TTSService", "get_tts_service"]

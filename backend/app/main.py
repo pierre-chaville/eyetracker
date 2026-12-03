@@ -21,6 +21,7 @@ from app.routers import (
     keyboards,
     keyboard,
     speech_to_text,
+    tts,
     users,
 )
 from app.services.speech_to_text import get_current_speech_to_text_service
@@ -89,3 +90,4 @@ app.include_router(caregivers.router, prefix=API_V1_PREFIX)
 app.include_router(config.router, prefix=API_V1_PREFIX)
 app.include_router(calibration.router, prefix=API_V1_PREFIX)
 app.include_router(speech_to_text.router, prefix=API_V1_PREFIX)
+app.include_router(tts.router, prefix=API_V1_PREFIX)

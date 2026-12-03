@@ -380,12 +380,54 @@
             </p>
           </div>
 
-          <!-- TTS Voice Name -->
+          <!-- TTS Model (OpenRouter) -->
           <div class="mb-4">
-            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+            <label for="tts-model" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+              {{ $t('setup.tts.model') }}
+            </label>
+            <select
+              id="tts-model"
+              v-model="config.tts_model"
+              :disabled="!isEditMode"
+              class="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:bg-gray-100 dark:disabled:bg-gray-800 disabled:cursor-not-allowed"
+              @change="onTtsModelChange"
+            >
+              <option
+                v-for="m in ttsModelOptions"
+                :key="m.id"
+                :value="m.id"
+              >
+                {{ m.name }} ({{ m.id }})
+              </option>
+            </select>
+            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              {{ $t('setup.tts.modelDescription') }}
+            </p>
+            <p v-if="ttsModelsLoading" class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              {{ $t('setup.tts.modelsLoading') }}
+            </p>
+            <p v-else-if="ttsModelsError" class="mt-1 text-sm text-amber-700 dark:text-amber-400">
+              {{ $t('setup.tts.modelsError') }}
+            </p>
+          </div>
+
+          <!-- TTS Voice -->
+          <div class="mb-4">
+            <label for="tts-voice" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
               {{ $t('setup.tts.voiceName') }}
             </label>
+            <select
+              v-if="ttsVoiceOptions.length"
+              id="tts-voice"
+              v-model="config.tts_voice_name"
+              :disabled="!isEditMode"
+              class="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:bg-gray-100 dark:disabled:bg-gray-800 disabled:cursor-not-allowed"
+            >
+              <option v-for="v in ttsVoiceOptions" :key="v" :value="v">{{ v }}</option>
+            </select>
             <input
+              v-else
+              id="tts-voice"
               v-model="config.tts_voice_name"
               type="text"
               :disabled="!isEditMode"
@@ -397,28 +439,21 @@
             </p>
           </div>
 
-          <!-- TTS Pitch -->
+          <!-- OpenRouter provider routing (optional) -->
           <div class="mb-4">
-            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-              {{ $t('setup.tts.pitch') }}: {{ config.tts_pitch.toFixed(1) }} {{ $t('setup.tts.semitones') }}
+            <label for="tts-provider" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+              {{ $t('setup.tts.provider') }}
             </label>
             <input
-              v-model.number="config.tts_pitch"
-              type="range"
-              min="-20"
-              max="20"
-              step="0.1"
+              id="tts-provider"
+              v-model="config.tts_provider"
+              type="text"
               :disabled="!isEditMode"
-              class="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-lg appearance-none disabled:cursor-not-allowed"
-              :class="isEditMode ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'"
+              class="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:bg-gray-100 dark:disabled:bg-gray-800 disabled:cursor-not-allowed"
+              :placeholder="$t('setup.tts.providerPlaceholder')"
             />
-            <div class="flex justify-between text-xs text-gray-500 dark:text-gray-400 mt-1">
-              <span>-20.0</span>
-              <span>0.0</span>
-              <span>20.0</span>
-            </div>
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              {{ $t('setup.tts.pitchDescription') }}
+              {{ $t('setup.tts.providerDescription') }}
             </p>
           </div>
 
@@ -444,6 +479,40 @@
             </div>
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
               {{ $t('setup.tts.speakingRateDescription') }}
+            </p>
+          </div>
+
+          <!-- Voice test -->
+          <div class="mb-4">
+            <label for="tts-test-text" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+              {{ $t('setup.tts.testText') }}
+            </label>
+            <div class="flex gap-2">
+              <input
+                id="tts-test-text"
+                v-model="ttsTestText"
+                type="text"
+                maxlength="500"
+                class="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary-500"
+              />
+              <button
+                type="button"
+                :disabled="ttsTesting || !ttsTestText.trim()"
+                class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg transition-colors disabled:opacity-50 font-medium"
+                @click="testTtsVoice"
+              >
+                {{ ttsTesting ? $t('setup.tts.testing') : $t('setup.tts.test') }}
+              </button>
+            </div>
+            <p
+              v-if="ttsTestError"
+              class="mt-1 text-sm text-red-600 dark:text-red-400"
+              role="alert"
+            >
+              {{ ttsTestError }}
+            </p>
+            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              {{ $t('setup.tts.testDescription') }}
             </p>
           </div>
               </div>
@@ -694,8 +763,8 @@ import { ref, computed, onMounted, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Tab, TabGroup, TabList, TabPanel, TabPanels } from '@headlessui/vue';
 import { ArrowDownIcon, ArrowUpIcon, PencilIcon } from '@heroicons/vue/24/outline';
-import { configAPI, keyboardLayoutsAPI } from '../services/api';
-import type { KeyboardLayoutRead } from '../types/api';
+import { configAPI, keyboardLayoutsAPI, ttsAPI } from '../services/api';
+import type { KeyboardLayoutRead, TTSModel } from '../types/api';
 import {
   CALIBRATION_BOOLEAN_FIELDS,
   CALIBRATION_FIELDS,
@@ -715,8 +784,9 @@ interface AppConfig {
   keyboard_prompt: string
   prompt_session_analysis: string
   tts_language: string
+  tts_model: string
+  tts_provider: string
   tts_voice_name: string
-  tts_pitch: number
   tts_speaking_rate: number
   eye_tracking: {
     eye_used: string
@@ -726,6 +796,69 @@ interface AppConfig {
   /** Fields not edited on this page (kept so saving does not reset them) */
   [key: string]: unknown
 }
+
+const DEFAULT_TTS_MODEL = 'mistralai/voxtral-mini-tts-3-0';
+const DEFAULT_TTS_VOICE = 'fr_marie_happy';
+
+const ttsModels = ref<TTSModel[]>([]);
+const ttsModelsLoading = ref(false);
+const ttsModelsError = ref(false);
+const ttsTestText = ref(t('setup.tts.testSample'));
+const ttsTesting = ref(false);
+const ttsTestError = ref<string | null>(null);
+
+/** Models listed by OpenRouter, plus the configured one if the list is unavailable. */
+const ttsModelOptions = computed<TTSModel[]>(() => {
+  const current = config.value.tts_model;
+  if (!current || ttsModels.value.some((m) => m.id === current)) return ttsModels.value;
+  return [{ id: current, name: current, voices: [] }, ...ttsModels.value];
+});
+
+const ttsVoiceOptions = computed<string[]>(() => {
+  const voices = ttsModels.value.find((m) => m.id === config.value.tts_model)?.voices ?? [];
+  const current = config.value.tts_voice_name;
+  return current && voices.length && !voices.includes(current) ? [current, ...voices] : voices;
+});
+
+const loadTtsModels = async () => {
+  ttsModelsLoading.value = true;
+  ttsModelsError.value = false;
+  try {
+    ttsModels.value = await ttsAPI.listModels();
+  } catch (err) {
+    ttsModelsError.value = true;
+    console.error('Error loading TTS models:', err);
+  } finally {
+    ttsModelsLoading.value = false;
+  }
+};
+
+/** Keep a valid voice when switching model: same voice if offered, else the first one. */
+const onTtsModelChange = () => {
+  const voices = ttsModels.value.find((m) => m.id === config.value.tts_model)?.voices ?? [];
+  if (voices.length && !voices.includes(config.value.tts_voice_name)) {
+    config.value.tts_voice_name = voices[0];
+  }
+};
+
+const testTtsVoice = async () => {
+  ttsTesting.value = true;
+  ttsTestError.value = null;
+  try {
+    await ttsAPI.preview({
+      text: ttsTestText.value.trim(),
+      model: config.value.tts_model,
+      voice: config.value.tts_voice_name,
+      speed: config.value.tts_speaking_rate,
+      provider: config.value.tts_provider,
+    });
+  } catch (err) {
+    const detail = (err as { response?: { data?: { detail?: unknown } } }).response?.data?.detail;
+    ttsTestError.value = typeof detail === 'string' ? detail : t('setup.tts.testError');
+  } finally {
+    ttsTesting.value = false;
+  }
+};
 
 const cloneConfig = (c: AppConfig): AppConfig => JSON.parse(JSON.stringify(c)) as AppConfig;
 
@@ -737,8 +870,9 @@ const config = ref<AppConfig>({
   keyboard_prompt: '',
   prompt_session_analysis: '',
   tts_language: 'fr',
-  tts_voice_name: '',
-  tts_pitch: 0.0,
+  tts_model: DEFAULT_TTS_MODEL,
+  tts_provider: '',
+  tts_voice_name: DEFAULT_TTS_VOICE,
   tts_speaking_rate: 1.0,
   eye_tracking: {
     eye_used: 'both',
@@ -797,8 +931,9 @@ const loadConfig = async () => {
       keyboard_prompt: data.keyboard_prompt || '',
       prompt_session_analysis: data.prompt_session_analysis || '',
       tts_language: data.tts_language || 'fr',
-      tts_voice_name: data.tts_voice_name || '',
-      tts_pitch: data.tts_pitch ?? 0.0,
+      tts_model: data.tts_model || DEFAULT_TTS_MODEL,
+      tts_provider: data.tts_provider || '',
+      tts_voice_name: data.tts_voice_name || DEFAULT_TTS_VOICE,
       tts_speaking_rate: data.tts_speaking_rate ?? 1.0,
       eye_tracking: {
         eye_used: data.eye_tracking?.eye_used || 'both',
@@ -807,6 +942,7 @@ const loadConfig = async () => {
       calibration: normalizeCalibrationSettings(data.calibration),
     };
     delete loadedConfig.prompt; // legacy key, migrated to communicate_prompt
+    delete loadedConfig.tts_pitch; // removed with Google TTS
     config.value = loadedConfig;
     originalConfig.value = cloneConfig(loadedConfig);
   } catch (err) {
@@ -987,9 +1123,9 @@ const saveConfig = async () => {
       return;
     }
     
-    // Validate TTS pitch
-    if (config.value.tts_pitch < -20 || config.value.tts_pitch > 20) {
-      error.value = t('setup.tts.pitchRangeError');
+    // Validate TTS model and voice
+    if (!config.value.tts_model.trim() || !config.value.tts_voice_name.trim()) {
+      error.value = t('setup.tts.voiceRequiredError');
       return;
     }
     
@@ -1037,6 +1173,7 @@ const saveConfig = async () => {
 };
 
 onMounted(() => {
+  loadTtsModels();
   loadConfig();
   loadKeyboardLayouts();
   resizeCellsMatrix();

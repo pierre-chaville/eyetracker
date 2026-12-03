@@ -2,6 +2,10 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+# Text-to-speech goes through OpenRouter (see app/services/tts.py).
+DEFAULT_TTS_MODEL = "mistralai/voxtral-mini-tts-3-0"
+DEFAULT_TTS_VOICE = "fr_marie_happy"
+
 
 class EyeTrackingConfig(BaseModel):
     """Eye tracking configuration model."""
@@ -46,8 +50,9 @@ class ConfigModel(BaseModel):
     header_height_adjustment: int = 0
     menu_width_adjustment: int = 0
     tts_language: str = "fr"
-    tts_voice_name: str = ""
-    tts_pitch: float = 0.0
+    tts_model: str = DEFAULT_TTS_MODEL
+    tts_provider: str = ""
+    tts_voice_name: str = DEFAULT_TTS_VOICE
     tts_speaking_rate: float = 1.0
     eye_tracking: EyeTrackingConfig = EyeTrackingConfig()
     calibration: CalibrationConfig = CalibrationConfig()
@@ -66,8 +71,9 @@ class ConfigResponse(BaseModel):
     header_height_adjustment: int
     menu_width_adjustment: int
     tts_language: str
+    tts_model: str
+    tts_provider: str
     tts_voice_name: str
-    tts_pitch: float
     tts_speaking_rate: float
     eye_tracking: EyeTrackingConfig
     calibration: CalibrationConfig

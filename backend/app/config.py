@@ -47,6 +47,11 @@ def load_config() -> ConfigModel:
                     data["eye_tracking"] = {"eye_used": "both", "dwell_time": 2.0}
                 if "prompt_session_analysis" not in data:
                     data["prompt_session_analysis"] = ""
+                if "tts_model" not in data:
+                    # Pre-OpenRouter config: the stored voice belonged to Google/ElevenLabs.
+                    data.pop("tts_voice_name", None)
+                    data["tts_speaking_rate"] = 1.0  # Voxtral has no speed control
+                data.pop("tts_pitch", None)
                 return ConfigModel(**data)
         except (json.JSONDecodeError, ValueError, KeyError):
             logger.exception("Error loading config")
@@ -80,6 +85,10 @@ class ConfigService:
             )
         if not 0 <= config.temperature <= 2:
             raise ConfigValidationError("Temperature must be between 0 and 2")
+        if not 0.25 <= config.tts_speaking_rate <= 4.0:
+            raise ConfigValidationError("TTS speaking rate must be between 0.25 and 4.0")
+        if not config.tts_model.strip() or not config.tts_voice_name.strip():
+            raise ConfigValidationError("TTS model and voice are required")
         if config.eye_tracking:
             if config.eye_tracking.eye_used not in ["left", "right", "both"]:
                 raise ConfigValidationError("eye_used must be one of: left, right, both")

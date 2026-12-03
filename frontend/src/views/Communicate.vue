@@ -827,9 +827,9 @@ const playAudio = async (audioBase64) => {
     
     console.log('Audio data converted, first bytes:', Array.from(uint8Array.slice(0, 10)));
     
-    // Detect audio format - ElevenLabs returns MP3, pyttsx3 returns WAV
+    // Detect audio format - OpenRouter TTS returns MP3; WAV kept for safety
     // Check first few bytes to determine format
-    let mimeType = 'audio/mpeg'; // Default to MP3 (ElevenLabs)
+    let mimeType = 'audio/mpeg'; // Default to MP3 (OpenRouter TTS)
     if (uint8Array[0] === 0x52 && uint8Array[1] === 0x49 && uint8Array[2] === 0x46 && uint8Array[3] === 0x46) {
       // RIFF header indicates WAV format
       mimeType = 'audio/wav';

@@ -295,6 +295,18 @@ export const keyboardAPI = {
   },
 }
 
+export const ttsAPI = {
+  async listModels(): Promise<TTSModel[]> {
+    const response = await apiClient.get<TTSModel[]>('/tts/models')
+    return response.data
+  },
+
+  /** Speak a sample on the backend with unsaved settings. */
+  async preview(payload: TTSPreviewRequest): Promise<void> {
+    await apiClient.post('/tts/preview', payload)
+  },
+}
+
 export const keyboardLayoutsAPI = {
   async list(skip = 0, limit = 100): Promise<KeyboardLayoutRead[]> {
     const response = await apiClient.get<KeyboardLayoutRead[]>('/keyboards', {

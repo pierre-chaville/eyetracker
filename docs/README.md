@@ -145,7 +145,7 @@ Eye-tracking WebSocket (frontend only):
 ### External Integrations
 
 - **LLM**: OpenAI / Anthropic via LangChain.
-- **TTS**: pyttsx3 (offline), OpenAI, ElevenLabs, Google TTS.
+- **TTS**: OpenRouter `/audio/speech` (model and voice set in Setup, e.g. `mistralai/voxtral-mini-tts-3-0` / `fr_marie_happy`; key `OPENROUTER_API_KEY`).
 - **STT**: Deepgram SDK (microphone streaming).
 
 ### Running the Backend

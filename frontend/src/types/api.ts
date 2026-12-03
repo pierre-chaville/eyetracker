@@ -108,3 +108,18 @@ export interface CalibrationDetail extends CalibrationSummary {
   points?: CalibrationPointRecord[] | null
   tests: CalibrationTestRead[]
 }
+
+/** OpenRouter text-to-speech model (GET /tts/models) */
+export interface TTSModel {
+  id: string
+  name: string
+  voices: string[]
+}
+
+export interface TTSPreviewRequest {
+  text: string
+  model?: string
+  voice?: string
+  speed?: number
+  provider?: string
+}

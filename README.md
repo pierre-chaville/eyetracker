@@ -89,7 +89,7 @@ Then open http://localhost:5173 in your browser.
 - AI-powered communication choices (OpenAI / Anthropic)
 - AAC pictogram support (ARASAAC)
 - Predictive keyboard with gaze input
-- Speech-to-text (Deepgram) and text-to-speech (OpenAI / ElevenLabs / Google / pyttsx3)
+- Speech-to-text (Deepgram) and text-to-speech (OpenRouter, e.g. Mistral Voxtral TTS)
 - Calibration system with gaze mapping
 - Communication session history and analysis
 - Multi-language support (English / French)

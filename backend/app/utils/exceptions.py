@@ -35,3 +35,19 @@ class SpeechToTextOperationError(Exception):
 
     def __init__(self, detail: str) -> None:
         self.detail = detail
+
+
+class TTSConfigurationError(Exception):
+    """Raised when text-to-speech is not configured (API key, model or voice missing)."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(detail)
+        self.detail = detail
+
+
+class TTSProviderError(Exception):
+    """Raised when the text-to-speech provider (OpenRouter) fails or refuses a request."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(detail)
+        self.detail = detail

@@ -8,6 +8,7 @@ from app.routers import (
     keyboards,
     keyboard,
     speech_to_text,
+    tts,
     users,
 )
 
@@ -21,5 +22,6 @@ __all__ = [
     "keyboards",
     "keyboard",
     "speech_to_text",
+    "tts",
     "users",
 ]

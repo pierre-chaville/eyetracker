@@ -4,9 +4,10 @@ from app.utils.exceptions import (
     EntityNotFoundError,
     SpeechToTextOperationError,
     SpeechToTextUnavailableError,
+    TTSConfigurationError,
+    TTSProviderError,
 )
 from app.utils.logging import get_logger
-from app.utils.tts import resolve_audio_format, resolve_google_credentials, resolve_tts_provider
 
 __all__ = [
     "ConfigSaveError",
@@ -14,8 +15,7 @@ __all__ = [
     "EntityNotFoundError",
     "SpeechToTextOperationError",
     "SpeechToTextUnavailableError",
+    "TTSConfigurationError",
+    "TTSProviderError",
     "get_logger",
-    "resolve_audio_format",
-    "resolve_google_credentials",
-    "resolve_tts_provider",
 ]

@@ -23,11 +23,10 @@ class Settings(BaseSettings):
     deepgram_api_key: Optional[str] = None
     openai_api_key: Optional[str] = None
     anthropic_api_key: Optional[str] = None
-    eleven_labs_api_key: Optional[str] = None
-    eleven_labs_voice_id: Optional[str] = None
+    openrouter_api_key: Optional[str] = None  # text-to-speech
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
 
     # Paths
-    google_application_credentials: Optional[str] = None
     config_file: Optional[Path] = None  # overrides default config.json path if set
 
     # Timeouts and retry for external APIs
