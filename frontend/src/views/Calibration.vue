@@ -64,8 +64,13 @@
           {{ $t('calibration.noActiveCalibration') }}
         </p>
 
-        <div v-if="!isConnected" class="text-red-600 dark:text-red-400 text-sm">
-          {{ $t('calibration.notConnected') }}
+        <div v-if="!isConnected" role="status" aria-live="polite">
+          <span v-if="connectionStatus === 'reconnecting'" class="text-amber-700 dark:text-amber-300 text-sm">
+            {{ $t('eyeTracking.connectionLost') }}
+          </span>
+          <span v-else class="text-red-600 dark:text-red-400 text-sm">
+            {{ $t('calibration.notConnected') }}
+          </span>
         </div>
         <div v-if="!selectedUser" class="text-red-600 dark:text-red-400 text-sm">
           {{ $t('calibration.noUserSelected') }}
@@ -364,6 +369,7 @@ const MIN_REVIEW_CIRCLE_PX = 14;
 // Eye tracking - raw gaze during calibration and test (the test applies the tested calibration itself)
 const {
   isConnected,
+  connectionStatus,
   gazePoint,
   trackingData,
   fps,

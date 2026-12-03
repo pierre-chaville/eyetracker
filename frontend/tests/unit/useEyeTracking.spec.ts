@@ -124,13 +124,119 @@ describe('useEyeTracking', () => {
     expect(state.error.value).toBe('Connection error. Make sure the C# app is running.')
   })
 
-  it('does not reconnect by itself after the bridge connection is lost (yet)', async () => {
-    const { socket } = await connected()
+  it('reconnects when the bridge comes back, with growing delays, and clears the error', async () => {
+    const { state } = await connected()
+    const delays: number[] = []
 
-    socket.serverDrop()
+    for (let i = 0; i < 6; i += 1) {
+      const droppedAt = Date.now()
+      FakeWebSocket.last.serverDrop() // bridge down: each retry is refused
+      expect(state.isConnected.value).toBe(false)
+      const count = FakeWebSocket.instances.length
+      while (FakeWebSocket.instances.length === count) vi.advanceTimersByTime(100)
+      delays.push(Date.now() - droppedAt)
+      expect(state.connectionStatus.value).toBe('reconnecting')
+    }
+    expect(delays).toEqual([1000, 2000, 4000, 8000, 10_000, 10_000])
+    expect(state.error.value).toBe('Connection error. Make sure the C# app is running.')
+
+    FakeWebSocket.last.serverOpen() // bridge is back
+    FakeWebSocket.last.serverMessage({ x: 0.5, y: 0.5 })
+
+    expect(state.isConnected.value).toBe(true)
+    expect(state.connectionStatus.value).toBe('connected')
+    expect(state.error.value).toBeNull()
+    expect(state.gazePoint.value).toEqual({ x: 500, y: 250 })
+  })
+
+  it('keeps retrying when the bridge is not running at start', async () => {
+    const useEyeTracking = await loadUseEyeTracking()
+    const state = useEyeTracking()
+
+    state.connectWebSocket()
+    for (let elapsed = 0; elapsed < 10 * 60_000; elapsed += 100) {
+      const socket = FakeWebSocket.last
+      if (socket.readyState === FakeWebSocket.CONNECTING) socket.serverDrop() // refused
+      vi.advanceTimersByTime(100)
+    }
+
+    // 1 + 2 + 4 + 8 s, then one attempt every 10 s: about 63 attempts in 10 minutes.
+    expect(FakeWebSocket.instances.length).toBeGreaterThan(55)
+    expect(state.connectionStatus.value).toBe('reconnecting')
+  })
+
+  it('starts over with a short delay after a successful reconnection', async () => {
+    const { state } = await connected()
+    FakeWebSocket.last.serverDrop()
+    vi.advanceTimersByTime(1000)
+    FakeWebSocket.last.serverDrop()
+    vi.advanceTimersByTime(2000)
+    FakeWebSocket.last.serverOpen()
+    expect(state.isConnected.value).toBe(true)
+
+    FakeWebSocket.last.serverDrop()
+    vi.advanceTimersByTime(1000)
+
+    expect(FakeWebSocket.instances).toHaveLength(4)
+  })
+
+  it('a manual disconnect stops reconnecting and is not reported as an error', async () => {
+    const { state } = await connected()
+    FakeWebSocket.last.serverDrop() // retry pending
+
+    state.disconnectWebSocket()
     vi.advanceTimersByTime(60_000)
 
     expect(FakeWebSocket.instances).toHaveLength(1)
+    expect(state.connectionStatus.value).toBe('disconnected')
+
+    state.connectWebSocket()
+    FakeWebSocket.last.serverOpen()
+    state.disconnectWebSocket()
+    expect(state.error.value).toBeNull()
+  })
+
+  it('connecting by hand while a retry is pending connects at once, with one socket', async () => {
+    const { state } = await connected()
+    FakeWebSocket.last.serverDrop()
+
+    state.toggleConnection() // not connected: connect now (e.g. Home.vue on mount)
+    expect(FakeWebSocket.instances).toHaveLength(2)
+
+    vi.advanceTimersByTime(60_000)
+    expect(FakeWebSocket.instances).toHaveLength(2)
+  })
+
+  it('uses an edited URL on the next retry', async () => {
+    const { state } = await connected()
+
+    state.wsUrl.value = 'ws://other-host:8765'
+    FakeWebSocket.last.serverDrop()
+    vi.advanceTimersByTime(1000)
+
+    expect(FakeWebSocket.last.url).toBe('ws://other-host:8765')
+  })
+
+  it('reports an invalid URL without retrying', async () => {
+    FakeWebSocket.invalidUrls.add('not a url')
+    const useEyeTracking = await loadUseEyeTracking()
+    const state = useEyeTracking({ wsUrl: 'not a url' })
+
+    state.connectWebSocket()
+    vi.advanceTimersByTime(60_000)
+
+    expect(state.error.value).toBe('Failed to connect. Check the WebSocket URL.')
+    expect(FakeWebSocket.instances).toHaveLength(0)
+    expect(state.connectionStatus.value).toBe('disconnected')
+  })
+
+  it('rejects messages that are not JSON objects', async () => {
+    const { state, socket } = await connected()
+
+    socket.serverMessage('123')
+
+    expect(state.error.value).toBe('Invalid message format')
+    expect(state.messageCount.value).toBe(0)
   })
 
   it('does not open a second socket while connected; toggleConnection disconnects', async () => {

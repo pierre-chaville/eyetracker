@@ -213,6 +213,8 @@
           </div>
         </div>
 
+        <GazeConnectionAlert :status="gazeConnectionStatus" />
+
         <EyeTrackingGaze
           v-if="gazePoint && isConnected"
           :gaze-point="gazePoint"
@@ -238,6 +240,7 @@
 import { ref, computed, onMounted, onBeforeUnmount, inject, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import EyeTrackingGaze from '../components/EyeTrackingGaze.vue';
+import GazeConnectionAlert from '../components/GazeConnectionAlert.vue';
 import { useEyeTracking } from '../composables/useEyeTracking';
 import { useCalibration } from '../composables/useCalibration';
 import { useSTTEvents } from '../composables/useSTTEvents';
@@ -388,8 +391,7 @@ const {
   gazePoint,
   trackingData,
   isConnected,
-  connect,
-  disconnect,
+  connectionStatus: gazeConnectionStatus,
   calibrationCoefficients: trackingCalibrationCoefficients,
   isFullscreen: trackingIsFullscreen,
   updateWindowPosition,

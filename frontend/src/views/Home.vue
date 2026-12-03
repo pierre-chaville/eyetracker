@@ -30,26 +30,30 @@
         <div class="space-y-4">
           <!-- Connection Status -->
           <div class="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-700/50 rounded-lg">
-            <div class="flex items-center space-x-3">
-              <div :class="[
-                'w-3 h-3 rounded-full',
-                isConnected ? 'bg-green-500 animate-pulse' : 'bg-red-500'
-              ]"></div>
-              <span class="text-sm font-medium text-gray-700 dark:text-gray-300">
-                {{ isConnected ? $t('common.connected') : $t('common.disconnected') }}
-              </span>
+            <GazeConnectionStatus :status="connectionStatus" />
+            <div class="flex items-center gap-2">
+              <button
+                v-if="connectionStatus === 'reconnecting'"
+                type="button"
+                @click="connectWebSocket"
+                class="px-4 py-2 text-sm font-medium text-white bg-amber-600 rounded-lg transition-colors hover:bg-amber-700"
+              >
+                {{ $t('common.retryNow') }}
+              </button>
+              <button
+                type="button"
+                @click="onConnectionButton"
+                :class="[
+                  'px-4 py-2 rounded-lg font-medium transition-colors text-sm text-white',
+                  connectionStatus === 'connected' && 'bg-red-600 hover:bg-red-700',
+                  connectionStatus === 'disconnected' && 'bg-green-600 hover:bg-green-700',
+                  (connectionStatus === 'connecting' || connectionStatus === 'reconnecting')
+                    && 'bg-gray-600 hover:bg-gray-700',
+                ]"
+              >
+                {{ connectionButtonLabel }}
+              </button>
             </div>
-            <button
-              @click="toggleConnection"
-              :class="[
-                'px-4 py-2 rounded-lg font-medium transition-colors text-sm',
-                isConnected
-                  ? 'bg-red-600 hover:bg-red-700 text-white'
-                  : 'bg-green-600 hover:bg-green-700 text-white'
-              ]"
-            >
-              {{ isConnected ? $t('common.disconnect') : $t('common.connect') }}
-            </button>
           </div>
           
           <!-- Gaze Data Status -->
@@ -164,15 +168,36 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { useEyeTracking } from '../composables/useEyeTracking';
+import GazeConnectionStatus from '../components/GazeConnectionStatus.vue';
 import { eyeTrackingAPI, usersAPI, caregiversAPI } from '@/services/api';
 
 const {
   isConnected,
+  connectionStatus,
   gazePoint,
   error,
-  toggleConnection,
+  connectWebSocket,
+  disconnectWebSocket,
 } = useEyeTracking();
+
+const { t } = useI18n();
+
+/** Connect when stopped; otherwise disconnect, which also stops pending retries. */
+const onConnectionButton = () => {
+  if (connectionStatus.value === 'disconnected') {
+    connectWebSocket();
+  } else {
+    disconnectWebSocket();
+  }
+};
+
+const connectionButtonLabel = computed(() => {
+  if (connectionStatus.value === 'connected') return t('common.disconnect');
+  if (connectionStatus.value === 'disconnected') return t('common.connect');
+  return t('common.stop');
+});
 
 const isReceivingGaze = ref(false);
 let gazeTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -324,9 +349,9 @@ onMounted(async () => {
     }
   }
 
-  // Auto-connect eye tracking if not already connected
-  if (!isConnected.value) {
-    toggleConnection();
+  // Auto-connect eye tracking unless connected or already (re)connecting
+  if (connectionStatus.value === 'disconnected') {
+    connectWebSocket();
   }
 });
 </script>

@@ -236,6 +236,8 @@
         />
       </svg>
 
+      <GazeConnectionAlert :status="gazeConnectionStatus" />
+
       <!-- Gaze cursor: hidden by default (she may chase it); setting or key G shows it -->
       <EyeTrackingGaze
         v-if="showGazeCursor && gazePoint && isEyeTrackingConnected"
@@ -268,6 +270,7 @@ import { useSTTEvents } from '../composables/useSTTEvents';
 import { useDwellSelection } from '../composables/useDwellSelection';
 import { playSelectionSound, unlockCalibrationAudio } from '../utils/calibrationSound';
 import EyeTrackingGaze from '../components/EyeTrackingGaze.vue';
+import GazeConnectionAlert from '../components/GazeConnectionAlert.vue';
 import ChoiceCell from '../components/ChoiceCell.vue';
 import SessionFeedbackForm from '../components/SessionFeedbackForm.vue';
 import { communicationAPI, configAPI, sessionsAPI, speechToTextAPI, usersAPI } from '../services/api';
@@ -338,6 +341,7 @@ const pendingFeedbackSessionId = ref<number | null>(null);
 const { calibrationCoefficients } = useCalibration();
 const {
   isConnected: isEyeTrackingConnected,
+  connectionStatus: gazeConnectionStatus,
   gazePoint,
   trackingData,
   calibrationCoefficients: trackingCalibrationCoefficients,

@@ -10,15 +10,7 @@
         <div class="flex items-center justify-between">
           <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ $t('eyeTracking.title') }}</h1>
           <div class="flex items-center space-x-4">
-            <div class="flex items-center space-x-2">
-              <div :class="[
-                'w-3 h-3 rounded-full',
-                isConnected ? 'bg-green-500 animate-pulse' : 'bg-red-500'
-              ]"></div>
-              <span class="text-sm font-medium text-gray-700 dark:text-gray-300">
-                {{ isConnected ? $t('common.connected') : $t('common.disconnected') }}
-              </span>
-            </div>
+            <GazeConnectionStatus :status="connectionStatus" />
           </div>
         </div>
       </div>
@@ -41,8 +33,16 @@
       >
         {{ $t('eyeTracking.start') }}
       </button>
-      <div v-if="!isConnected" class="absolute top-1/2 left-1/2 -translate-x-1/2 translate-y-20 text-red-600 dark:text-red-400 text-sm">
-        {{ $t('eyeTracking.notConnected') }}
+      <div
+        v-if="!isConnected"
+        :class="[
+          'absolute top-1/2 left-1/2 -translate-x-1/2 translate-y-20 text-sm',
+          connectionStatus === 'reconnecting'
+            ? 'text-amber-700 dark:text-amber-300'
+            : 'text-red-600 dark:text-red-400',
+        ]"
+      >
+        {{ connectionStatus === 'reconnecting' ? $t('eyeTracking.connectionLost') : $t('eyeTracking.notConnected') }}
       </div>
     </div>
 
@@ -82,17 +82,24 @@
 
       <!-- Status Overlay -->
       <div v-if="!isConnected" class="absolute inset-0 flex items-center justify-center">
-        <div class="text-center">
+        <div class="text-center" role="status" aria-live="polite">
           <div class="w-16 h-16 mx-auto mb-4 rounded-full bg-gray-800 flex items-center justify-center">
-            <EyeIcon class="w-8 h-8 text-gray-500" />
+            <EyeIcon aria-hidden="true" class="w-8 h-8 text-gray-500" />
           </div>
-          <h2 class="text-2xl font-semibold text-gray-300 mb-2">{{ $t('eyeTracking.notConnected') }}</h2>
-          <p class="text-gray-400 mb-6">{{ $t('eyeTracking.connectMessage') }}</p>
+          <template v-if="connectionStatus === 'reconnecting'">
+            <h2 class="text-2xl font-semibold text-amber-300 mb-2">{{ $t('eyeTracking.reconnectingTitle') }}</h2>
+            <p class="text-gray-400 mb-6">{{ $t('eyeTracking.reconnectingMessage') }}</p>
+          </template>
+          <template v-else>
+            <h2 class="text-2xl font-semibold text-gray-300 mb-2">{{ $t('eyeTracking.notConnected') }}</h2>
+            <p class="text-gray-400 mb-6">{{ $t('eyeTracking.connectMessage') }}</p>
+          </template>
           <button
-            @click="toggleConnection"
+            type="button"
+            @click="connectWebSocket"
             class="px-6 py-3 bg-primary-600 hover:bg-primary-700 text-white rounded-lg font-medium transition-colors"
           >
-            {{ $t('eyeTracking.connectWebSocket') }}
+            {{ connectionStatus === 'reconnecting' ? $t('common.retryNow') : $t('eyeTracking.connectWebSocket') }}
           </button>
         </div>
       </div>
@@ -159,6 +166,7 @@ import { EyeIcon } from '@heroicons/vue/24/outline';
 import { useEyeTracking } from '../composables/useEyeTracking';
 import { useCalibration } from '../composables/useCalibration';
 import EyeTrackingGaze from '../components/EyeTrackingGaze.vue';
+import GazeConnectionStatus from '../components/GazeConnectionStatus.vue';
 import { isDocumentElementFullscreen, safeExitFullscreen } from '../utils/fullscreen';
 
 const trackingArea = ref<HTMLElement | null>(null);
@@ -201,7 +209,8 @@ const {
   manualHeaderHeight,
   calibrationCoefficients: trackingCalibrationCoefficients,
   isFullscreen: trackingIsFullscreen,
-  toggleConnection,
+  connectionStatus,
+  connectWebSocket,
   updateWindowPosition,
   updateHeaderHeight: updateHeaderHeightFromComposable,
 } = useEyeTracking({ isFullscreen });

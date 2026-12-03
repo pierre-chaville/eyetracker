@@ -1,7 +1,23 @@
 import { ref, type Ref } from 'vue'
 
+import { createWSClient, type WSConnectionStatus } from '../services/ws'
 import { applyAffineTransformation } from '../utils/calibration'
 import type { CalibrationCoefficients, GazePoint, TrackingData } from '../types/tracking'
+
+/**
+ * Reconnection to the Tobii bridge: 1 s, 2 s, 4 s, 8 s, then every 10 s, without giving up
+ * (the bridge may be started, or restarted, at any time).
+ */
+export const GAZE_RECONNECT = {
+  reconnectIntervalMs: 1000,
+  backoffFactor: 2,
+  maxReconnectIntervalMs: 10_000,
+  maxReconnectAttempts: Number.POSITIVE_INFINITY,
+} as const
+
+const CONNECTION_LOST_MESSAGE = 'Connection error. Make sure the C# app is running.'
+const INVALID_URL_MESSAGE = 'Failed to connect. Check the WebSocket URL.'
+const INVALID_MESSAGE = 'Invalid message format'
 
 interface EyeTrackingOptions {
   wsUrl?: string
@@ -17,6 +33,8 @@ interface EyeTrackingOptions {
 interface EyeTrackingState {
   wsUrl: ReturnType<typeof ref<string>>
   isConnected: ReturnType<typeof ref<boolean>>
+  /** Finer than isConnected: tells "reconnecting" apart from "disconnected". */
+  connectionStatus: ReturnType<typeof ref<WSConnectionStatus>>
   gazePoint: ReturnType<typeof ref<GazePoint | null>>
   trackingData: ReturnType<typeof ref<TrackingData | null>>
   messageCount: ReturnType<typeof ref<number>>
@@ -67,7 +85,7 @@ function createEyeTrackingState(options: EyeTrackingOptions): EyeTrackingState {
   console.log('window.innerHeight', window.innerHeight);
   const wsUrl = ref(defaultWsUrl)
   const isConnected = ref(false)
-  const ws = ref<WebSocket | null>(null)
+  const connectionStatus = ref<WSConnectionStatus>('disconnected')
   const error = ref<string | null>(null)
 
   const gazePoint = ref<GazePoint | null>(null)
@@ -105,78 +123,83 @@ function createEyeTrackingState(options: EyeTrackingOptions): EyeTrackingState {
     }
   }
 
-  const connectWebSocket = () => {
-    if (ws.value && ws.value.readyState === WebSocket.OPEN) {
+  const handleGazeMessage = (raw: unknown) => {
+    if (typeof raw !== 'object' || raw === null) {
+      console.error('Invalid gaze message:', raw)
+      error.value = INVALID_MESSAGE
       return
     }
-
     try {
-      error.value = null
-      ws.value = new WebSocket(wsUrl.value)
+      const data = raw as TrackingData
 
-      ws.value.onopen = () => {
-        isConnected.value = true
-        error.value = null
-        console.log('WebSocket connected')
+      trackingData.value = data
+      if (onTrackingDataUpdate) {
+        onTrackingDataUpdate(data)
       }
 
-      ws.value.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data) as TrackingData
+      // We will use the coordinates in percentages of the screen size, and then convert them to pixels based on the screen size.
+      // NB: screen size is provided by browser and not the actual screen size: scale factor and also some space for the browser UI.
 
-          trackingData.value = data
-          if (onTrackingDataUpdate) {
-            onTrackingDataUpdate(data)
-          }
+      let x = Math.max(0, Math.min((data.x ?? 0) * window.innerWidth, window.innerWidth))
+      let y = Math.max(0, Math.min((data.y ?? 0) * window.innerHeight, window.innerHeight))
 
-          // We will use the coordinates in percentages of the screen size, and then convert them to pixels based on the screen size.
-          // NB: screen size is provided by browser and not the actual screen size: scale factor and also some space for the browser UI.
-
-          let x = Math.max(0, Math.min((data.x ?? 0) * window.innerWidth, window.innerWidth))
-          let y = Math.max(0, Math.min((data.y ?? 0) * window.innerHeight, window.innerHeight))
-
-          // then apply calibration coefficients if they are available and calibration is not skipped
-          if (calibrationCoefficients.value && !skipCalibration.value) {
-            const calibrated = applyAffineTransformation({ x, y }, calibrationCoefficients.value)
-            x = calibrated.x
-            y = calibrated.y
-          }
-
-          gazePoint.value = { x, y }
-          if (onGazeUpdate) {
-            onGazeUpdate({ x, y })
-          }
-
-          messageCount.value += 1
-          updateFPS()
-        } catch (err) {
-          console.error('Error parsing WebSocket message:', err)
-          error.value = 'Invalid message format'
-        }
+      // then apply calibration coefficients if they are available and calibration is not skipped
+      if (calibrationCoefficients.value && !skipCalibration.value) {
+        const calibrated = applyAffineTransformation({ x, y }, calibrationCoefficients.value)
+        x = calibrated.x
+        y = calibrated.y
       }
 
-      ws.value.onerror = (err) => {
-        console.error('WebSocket error:', err)
-        error.value = 'Connection error. Make sure the C# app is running.'
-        isConnected.value = false
+      gazePoint.value = { x, y }
+      if (onGazeUpdate) {
+        onGazeUpdate({ x, y })
       }
 
-      ws.value.onclose = () => {
-        isConnected.value = false
-        gazePoint.value = null
-        console.log('WebSocket disconnected')
-      }
+      messageCount.value += 1
+      updateFPS()
     } catch (err) {
-      error.value = 'Failed to connect. Check the WebSocket URL.'
-      console.error('WebSocket connection error:', err)
+      console.error('Error handling gaze message:', err)
+      error.value = INVALID_MESSAGE
     }
   }
 
+  /** True between connectWebSocket() and disconnectWebSocket(): a drop is then an error. */
+  let wantConnected = false
+
+  const wsClient = createWSClient({
+    url: () => wsUrl.value,
+    ...GAZE_RECONNECT,
+    onMessage: handleGazeMessage,
+    onStatusChange: (status) => {
+      connectionStatus.value = status
+      isConnected.value = status === 'connected'
+      if (status === 'connected') {
+        error.value = null
+        console.log('Gaze WebSocket connected')
+        return
+      }
+      gazePoint.value = null
+      if (status === 'disconnected' && wantConnected && error.value !== INVALID_URL_MESSAGE) {
+        error.value = CONNECTION_LOST_MESSAGE
+      }
+    },
+    onConnectError: (err) => {
+      console.error('Gaze WebSocket connection error:', err)
+      error.value = INVALID_URL_MESSAGE
+    },
+  })
+
+  /** Connect to the bridge; if it is unreachable or drops later, retry until disconnected. */
+  const connectWebSocket = () => {
+    wantConnected = true
+    error.value = null
+    wsClient.enableReconnect(true)
+    wsClient.connect()
+  }
+
   const disconnectWebSocket = () => {
-    if (ws.value) {
-      ws.value.close()
-      ws.value = null
-    }
+    wantConnected = false
+    wsClient.disconnect()
   }
 
   const updateWindowPosition = () => {
@@ -206,6 +229,7 @@ function createEyeTrackingState(options: EyeTrackingOptions): EyeTrackingState {
   return {
     wsUrl,
     isConnected,
+    connectionStatus,
     gazePoint,
     trackingData,
     messageCount,

@@ -11,8 +11,12 @@ export class FakeWebSocket {
   /** Every socket created, in order. */
   static instances: FakeWebSocket[] = []
 
+  /** URLs the constructor rejects, as browsers do with a SyntaxError for an invalid URL. */
+  static invalidUrls = new Set<string>()
+
   static reset(): void {
     FakeWebSocket.instances = []
+    FakeWebSocket.invalidUrls = new Set()
   }
 
   static get last(): FakeWebSocket {
@@ -31,6 +35,7 @@ export class FakeWebSocket {
   onclose: ((event: CloseEvent) => void) | null = null
 
   constructor(url: string) {
+    if (FakeWebSocket.invalidUrls.has(url)) throw new SyntaxError(`Invalid URL: ${url}`)
     this.url = url
     FakeWebSocket.instances.push(this)
   }
