@@ -45,6 +45,28 @@ _HOST_WEBVIEW2_EXE_DEBUG = (
     PROJECT_ROOT / "host" / "IrisWebView2" / "bin" / "Debug" / "net8.0-windows" / "IrisWebView2.exe"
 )
 
+HOST_WEBVIEW2_DIR = HOST_WEBVIEW2_CSPROJ.parent
+
+
+def _host_webview2_needs_build() -> bool:
+    """True if the Release host exe is missing or older than any of its source files.
+
+    bin/ is not in git, so after a git pull the exe would otherwise keep running old code.
+    """
+    if not HOST_WEBVIEW2_CSPROJ.is_file():
+        return False
+    if not _HOST_WEBVIEW2_EXE_RELEASE.is_file():
+        return True
+    built_at = _HOST_WEBVIEW2_EXE_RELEASE.stat().st_mtime
+    for path in HOST_WEBVIEW2_DIR.rglob("*"):
+        rel_parts = path.relative_to(HOST_WEBVIEW2_DIR).parts
+        if rel_parts[0] in ("bin", "obj") or not path.is_file():
+            continue
+        if path.stat().st_mtime > built_at:
+            return True
+    return False
+
+
 VENV_PYTHON = BACKEND_DIR / "venv" / "Scripts" / "python.exe"
 SYSTEM_PYTHON = sys.executable
 NPM_CMD = "npm.cmd" if sys.platform == "win32" else "npm"
@@ -466,29 +488,36 @@ class LauncherApp:
             self._system_log("=" * 50)
 
             # Git pull
-            self._system_log("\n[1/4] Git pull…")
+            self._system_log("\n[1/5] Git pull…")
             ok = self._run_sync([GIT_CMD, "pull"], PROJECT_ROOT)
             if not ok:
                 self._log_error("Git pull failed. Aborting update.")
                 return
 
             # Python dependencies
-            self._system_log("\n[2/4] Installing Python dependencies…")
+            self._system_log("\n[2/5] Installing Python dependencies…")
             self._run_sync(
                 [_python_exe(), "-m", "pip", "install", "-r", "requirements.txt"],
                 BACKEND_DIR,
             )
 
             # NPM dependencies
-            self._system_log("\n[3/4] Installing NPM dependencies…")
+            self._system_log("\n[3/5] Installing NPM dependencies…")
             self._run_sync([NPM_CMD, "install"], FRONTEND_DIR)
 
             # Bridge build
             if BRIDGE_DIR.exists() and (BRIDGE_DIR / "GazeSpeakerBridge.csproj").exists():
-                self._system_log("\n[4/4] Building C# bridge…")
+                self._system_log("\n[4/5] Building C# bridge…")
                 self._run_sync([DOTNET_CMD, "build"], BRIDGE_DIR)
             else:
-                self._system_log("\n[4/4] Bridge not found, skipping.")
+                self._system_log("\n[4/5] Bridge not found, skipping.")
+
+            # WebView2 host (used by "Open Browser")
+            if HOST_WEBVIEW2_CSPROJ.is_file():
+                self._system_log("\n[5/5] Building WebView2 host…")
+                self._run_sync([DOTNET_CMD, "build", "-c", "Release"], HOST_WEBVIEW2_DIR)
+            else:
+                self._system_log("\n[5/5] WebView2 host not found, skipping.")
 
             self._system_log("\n" + "=" * 50)
             self._log_success("UPDATE COMPLETE")
@@ -508,6 +537,7 @@ class LauncherApp:
                 cmd, cwd=str(cwd),
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, bufsize=1,
+                creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
             )
             for line in proc.stdout:
                 self._append_log("system", f"  {line.rstrip()}")
@@ -585,54 +615,41 @@ class LauncherApp:
 
     def _open_browser(self):
         url = "http://localhost:5173"
-        if sys.platform == "win32" and (
-            _HOST_WEBVIEW2_EXE_RELEASE.is_file()
-            or _HOST_WEBVIEW2_EXE_DEBUG.is_file()
-            or HOST_WEBVIEW2_CSPROJ.is_file()
-        ):
-            creation = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-            try:
-                if _HOST_WEBVIEW2_EXE_RELEASE.is_file():
-                    exe = _HOST_WEBVIEW2_EXE_RELEASE
-                    self._system_log(f"Opening {url} in WebView2 host…")
-                    subprocess.Popen(
-                        [str(exe), url],
-                        cwd=str(exe.parent),
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        creationflags=creation,
-                    )
-                elif _HOST_WEBVIEW2_EXE_DEBUG.is_file():
-                    exe = _HOST_WEBVIEW2_EXE_DEBUG
-                    self._system_log(f"Opening {url} in WebView2 host (Debug build)…")
-                    subprocess.Popen(
-                        [str(exe), url],
-                        cwd=str(exe.parent),
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        creationflags=creation,
-                    )
-                else:
-                    self._system_log(f"Opening {url} in WebView2 host (dotnet run; first build may take a moment)…")
-                    subprocess.Popen(
-                        [
-                            DOTNET_CMD,
-                            "run",
-                            "--project",
-                            str(HOST_WEBVIEW2_CSPROJ),
-                            "--",
-                            url,
-                        ],
-                        cwd=str(PROJECT_ROOT),
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        creationflags=creation,
-                    )
-            except OSError as exc:
-                self._system_log(f"WebView2 host failed ({exc}); falling back to browser.")
-                self._open_browser_chrome_fallback(url)
+        if sys.platform != "win32":
+            self._open_browser_chrome_fallback(url)
             return
-        self._open_browser_chrome_fallback(url)
+        if _host_webview2_needs_build():
+            # Build off the UI thread, then open (dotnet build takes a few seconds).
+            threading.Thread(target=self._build_host_then_open, args=(url,), daemon=True).start()
+            return
+        self._open_host_webview2(url)
+
+    def _build_host_then_open(self, url: str) -> None:
+        self._system_log("WebView2 host is out of date, rebuilding (a few seconds)…")
+        if not self._run_sync([DOTNET_CMD, "build", "-c", "Release"], HOST_WEBVIEW2_DIR):
+            self._log_error("WebView2 host build failed; opening the previous build if any.")
+        self.root.after(0, lambda: self._open_host_webview2(url))
+
+    def _open_host_webview2(self, url: str) -> None:
+        if _HOST_WEBVIEW2_EXE_RELEASE.is_file():
+            exe, label = _HOST_WEBVIEW2_EXE_RELEASE, "WebView2 host"
+        elif _HOST_WEBVIEW2_EXE_DEBUG.is_file():
+            exe, label = _HOST_WEBVIEW2_EXE_DEBUG, "WebView2 host (Debug build)"
+        else:
+            self._open_browser_chrome_fallback(url)
+            return
+        self._system_log(f"Opening {url} in {label}…")
+        try:
+            subprocess.Popen(
+                [str(exe), url],
+                cwd=str(exe.parent),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        except OSError as exc:
+            self._system_log(f"WebView2 host failed ({exc}); falling back to browser.")
+            self._open_browser_chrome_fallback(url)
 
     def _open_browser_chrome_fallback(self, url: str) -> None:
         browser = _find_browser()
