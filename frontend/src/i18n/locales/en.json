@@ -155,6 +155,19 @@
     "deleteError": "Failed to delete user"
   },
   "setup": {
+    "transfer": {
+      "export": "Export",
+      "import": "Import",
+      "exportHelp": "Download all settings as a JSON file, to copy them to another computer",
+      "importHelp": "Replace the settings with those of an exported file",
+      "exportSuccess": "Settings exported (file downloaded). API keys from backend/.env and keyboards are not included.",
+      "exportError": "Could not export the settings.",
+      "invalidFile": "This file is not a valid Orizon settings export.",
+      "unknownDate": "unknown date",
+      "confirmImport": "Replace the current settings with those from “{file}” (exported {date})?",
+      "importSuccess": "Settings imported and saved.",
+      "importError": "Import refused: {detail}"
+    },
     "title": "Setup",
     "aiSettings": {
       "title": "AI Settings"

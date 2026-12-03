@@ -155,6 +155,19 @@
     "deleteError": "Échec de la suppression de l'utilisateur"
   },
   "setup": {
+    "transfer": {
+      "export": "Exporter",
+      "import": "Importer",
+      "exportHelp": "Télécharger tous les réglages dans un fichier JSON, pour les copier sur un autre ordinateur",
+      "importHelp": "Remplacer les réglages par ceux d'un fichier exporté",
+      "exportSuccess": "Réglages exportés (fichier téléchargé). Les clés d'API de backend/.env et les claviers ne sont pas inclus.",
+      "exportError": "Impossible d'exporter les réglages.",
+      "invalidFile": "Ce fichier n'est pas un export de réglages Orizon valide.",
+      "unknownDate": "date inconnue",
+      "confirmImport": "Remplacer les réglages actuels par ceux du fichier « {file} » (exporté le {date}) ?",
+      "importSuccess": "Réglages importés et enregistrés.",
+      "importError": "Import refusé : {detail}"
+    },
     "title": "Configuration",
     "aiSettings": {
       "title": "Paramètres IA"

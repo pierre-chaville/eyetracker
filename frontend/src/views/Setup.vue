@@ -6,14 +6,59 @@
         <h1 class="text-3xl font-bold text-gray-900 dark:text-white">
           {{ $t('setup.title') }}
         </h1>
-        <button
-          v-if="!isEditMode"
-          @click="enterEditMode"
-          class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg transition-colors flex items-center space-x-2"
-        >
-          <PencilIcon class="w-5 h-5" />
-          <span>{{ $t('setup.edit') }}</span>
-        </button>
+        <div v-if="!isEditMode" class="flex items-center gap-3">
+          <!-- Copy the settings to another machine -->
+          <button
+            type="button"
+            :disabled="loading || transferring"
+            class="px-4 py-2 rounded-lg transition-colors flex items-center space-x-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            :title="$t('setup.transfer.exportHelp')"
+            @click="exportSettings"
+          >
+            <ArrowDownTrayIcon class="w-5 h-5" aria-hidden="true" />
+            <span>{{ $t('setup.transfer.export') }}</span>
+          </button>
+          <button
+            type="button"
+            :disabled="loading || transferring"
+            class="px-4 py-2 rounded-lg transition-colors flex items-center space-x-2 border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            :title="$t('setup.transfer.importHelp')"
+            @click="importInput?.click()"
+          >
+            <ArrowUpTrayIcon class="w-5 h-5" aria-hidden="true" />
+            <span>{{ $t('setup.transfer.import') }}</span>
+          </button>
+          <input
+            ref="importInput"
+            type="file"
+            accept="application/json,.json"
+            class="hidden"
+            :aria-label="$t('setup.transfer.import')"
+            @change="onImportFile"
+          />
+          <button
+            @click="enterEditMode"
+            class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg transition-colors flex items-center space-x-2"
+          >
+            <PencilIcon class="w-5 h-5" />
+            <span>{{ $t('setup.edit') }}</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Export / import result (kept apart from the form error, which hides the form) -->
+      <div
+        v-if="transferMessage"
+        role="status"
+        aria-live="polite"
+        :class="[
+          'rounded-lg p-4 mb-6 border',
+          transferMessage.kind === 'error'
+            ? 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800 text-red-800 dark:text-red-200'
+            : 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800 text-green-800 dark:text-green-200',
+        ]"
+      >
+        {{ transferMessage.text }}
       </div>
 
       <!-- Loading State -->
@@ -891,7 +936,13 @@
 import { ref, computed, onMounted, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Tab, TabGroup, TabList, TabPanel, TabPanels } from '@headlessui/vue';
-import { ArrowDownIcon, ArrowUpIcon, PencilIcon } from '@heroicons/vue/24/outline';
+import {
+  ArrowDownIcon,
+  ArrowDownTrayIcon,
+  ArrowUpIcon,
+  ArrowUpTrayIcon,
+  PencilIcon,
+} from '@heroicons/vue/24/outline';
 import { configAPI, keyboardLayoutsAPI, ttsAPI } from '../services/api';
 import type { KeyboardLayoutRead, TTSModel } from '../types/api';
 import {
@@ -1239,6 +1290,118 @@ watch(
 
 const resetCalibrationSettings = () => {
   config.value.calibration = { ...DEFAULT_CALIBRATION_SETTINGS };
+};
+
+// ---------------------------------------------------------------- export / import
+const SETTINGS_FILE_FORMAT = 'orizon-settings';
+const SETTINGS_FILE_VERSION = 1;
+
+interface SettingsFile {
+  format: typeof SETTINGS_FILE_FORMAT
+  version: number
+  exported_at: string
+  config: Record<string, unknown>
+}
+
+const importInput = ref<HTMLInputElement | null>(null);
+const transferring = ref(false);
+const transferMessage = ref<{ kind: 'success' | 'error'; text: string } | null>(null);
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const apiErrorDetail = (err: unknown): string | null => {
+  const detail = (err as { response?: { data?: { detail?: unknown } } }).response?.data?.detail;
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) {
+    return detail
+      .map((d) => (isPlainObject(d) ? `${(d.loc as unknown[] | undefined)?.join('.') ?? ''}: ${d.msg}` : String(d)))
+      .join('; ');
+  }
+  return null;
+};
+
+/** Download the saved configuration (as on the server, not unsaved edits) as JSON. */
+const exportSettings = async () => {
+  transferMessage.value = null;
+  transferring.value = true;
+  try {
+    const current = await configAPI.get();
+    const file: SettingsFile = {
+      format: SETTINGS_FILE_FORMAT,
+      version: SETTINGS_FILE_VERSION,
+      exported_at: new Date().toISOString(),
+      config: current,
+    };
+    const blob = new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `orizon-settings-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    transferMessage.value = { kind: 'success', text: t('setup.transfer.exportSuccess') };
+  } catch (err) {
+    transferMessage.value = {
+      kind: 'error',
+      text: apiErrorDetail(err) ?? t('setup.transfer.exportError'),
+    };
+  } finally {
+    transferring.value = false;
+  }
+};
+
+/** Read an exported file and replace the settings with it (after confirmation). */
+const onImportFile = async (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  const fileHandle = input.files?.[0];
+  input.value = ''; // allow choosing the same file again
+  if (!fileHandle) return;
+  transferMessage.value = null;
+
+  let imported: Record<string, unknown>;
+  let exportedAt: string | null = null;
+  try {
+    const parsed: unknown = JSON.parse(await fileHandle.text());
+    if (isPlainObject(parsed) && parsed.format === SETTINGS_FILE_FORMAT && isPlainObject(parsed.config)) {
+      imported = parsed.config;
+      exportedAt = typeof parsed.exported_at === 'string' ? parsed.exported_at : null;
+    } else if (isPlainObject(parsed) && 'provider' in parsed && 'eye_tracking' in parsed) {
+      imported = parsed; // a raw backend/config.json is accepted too
+    } else {
+      throw new Error('unrecognised');
+    }
+  } catch {
+    transferMessage.value = { kind: 'error', text: t('setup.transfer.invalidFile') };
+    return;
+  }
+
+  const when = exportedAt ? new Date(exportedAt).toLocaleString() : t('setup.transfer.unknownDate');
+  if (!window.confirm(t('setup.transfer.confirmImport', { file: fileHandle.name, date: when }))) return;
+
+  transferring.value = true;
+  try {
+    // Fields missing from the file keep their current value (one level deep for sections).
+    const current = await configAPI.get();
+    const merged: Record<string, unknown> = { ...current };
+    for (const [key, value] of Object.entries(imported)) {
+      merged[key] = isPlainObject(value) && isPlainObject(current[key])
+        ? { ...(current[key] as Record<string, unknown>), ...value }
+        : value;
+    }
+    await configAPI.update(merged);
+    await loadConfig();
+    transferMessage.value = { kind: 'success', text: t('setup.transfer.importSuccess') };
+  } catch (err) {
+    transferMessage.value = {
+      kind: 'error',
+      text: t('setup.transfer.importError', { detail: apiErrorDetail(err) ?? String(err) }),
+    };
+  } finally {
+    transferring.value = false;
+  }
 };
 
 const enterEditMode = () => {
