@@ -1,0 +1,9 @@
+[run]
+# SQLAlchemy's async layer runs code in greenlets: without this, lines after an awaited
+# database call are reported as not covered.
+concurrency = greenlet, thread
+source = app
+
+[report]
+show_missing = true
+skip_empty = true

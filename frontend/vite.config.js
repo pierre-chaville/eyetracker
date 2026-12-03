@@ -17,5 +17,9 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
   },
+  test: {
+    include: ['tests/unit/**/*.spec.ts'],
+    environment: 'node',
+  },
 });
 
