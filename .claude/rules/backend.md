@@ -287,11 +287,14 @@ async def stt_websocket(
 - External API failures must be handled gracefully with user-friendly fallbacks.
 
 ### Testing
-- Use `pytest` + `pytest-asyncio` + `httpx.AsyncClient` for async test client.
-- Use an in-memory SQLite database for tests.
-- Mock all external APIs (STT, TTS, LLM) in tests — never call real APIs.
-- Service-level tests for business logic, router-level tests for HTTP contracts.
-- Name test files `test_<module>.py`, test functions `test_<behavior>`.
+- Use `pytest` + `pytest-asyncio` (`asyncio_mode = "auto"` or explicit markers) + `httpx.AsyncClient` (`ASGITransport`) for async HTTP tests.
+- Use an isolated SQLite test database via fixtures in `tests/conftest.py` (override `get_session` and `get_settings`; share connection/engine cleanly for async `:memory:` tests so tables persist across session/request).
+- Override `app.state` / `Depends` cleanly in tests; do not trigger real external network calls or hardware/audio I/O in unit/integration tests.
+- Mock/fake all external APIs (STT, TTS, LLM) via their `Protocol`/`ABC` or injectable client/service interfaces.
+- Test `ConnectionManager` and `/ws/stt` explicitly: connect, receive typed `STTEvent` payloads, send `STTCommand`, handle disconnect and dead/failing sockets cleanly.
+- Keep business logic pure and deterministic (inject clocks/thresholds where time or retries matter).
+- Name test files `test_<module>.py`, test functions `test_<behavior>`, and keep shared fixtures/fakes in `tests/conftest.py`.
+- Run coverage with `pytest --cov=app --cov-report=term-missing` when checking test gaps.
 
 ### Performance & Concurrency
 - SQLite is single-writer: use a write lock or queue for concurrent write operations.
