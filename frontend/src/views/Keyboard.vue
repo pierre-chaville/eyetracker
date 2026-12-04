@@ -103,14 +103,15 @@
         :class="['bg-white dark:bg-gray-800 relative', isFullscreen ? 'h-screen w-screen rounded-none overflow-hidden flex flex-col' : 'rounded-xl shadow-lg p-6']"
         :style="gridContainerStyle"
       >
-        <!-- Top bar (fullscreen): user composition (left) | caregiver STT + mic (right) -->
+        <!-- Top bar (fullscreen): user composition (left) | caregiver STT + mic (right).
+             Fixed height: text appearing in it must not move the keys she is looking at. -->
         <div
           v-if="isFullscreen"
-          class="w-full flex-shrink-0 flex border-b border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-700/50 min-h-[4.5rem] cursor-pointer"
+          class="w-full h-36 flex-shrink-0 flex border-b border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-700/50 cursor-pointer"
           @click="stopCommunication()"
         >
           <div
-            class="flex-1 min-w-0 px-4 py-3 border-r border-gray-300 dark:border-gray-600 flex items-center"
+            class="flex-1 min-w-0 px-4 py-3 border-r border-gray-300 dark:border-gray-600 flex items-center overflow-y-auto"
           >
             <p
               v-if="userKeyboardDisplay"
@@ -122,101 +123,88 @@
               {{ $t('keyboard.noUserText') }}
             </p>
           </div>
-          <div
-            class="flex-1 min-w-0 px-4 py-3 flex items-center gap-3"
-          >
-            <!-- Searching indicator -->
-            <template v-if="isSearching">
-              <svg class="w-5 h-5 text-amber-500 animate-spin flex-shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
-              </svg>
-              <span class="text-sm text-amber-500 font-medium flex-1">
-                {{ $t('keyboard.searching') }}
-              </span>
-            </template>
-            <template v-else>
-              <MicrophoneIcon
-                v-if="isSpeaking"
-                class="w-6 h-6 text-blue-500 dark:text-blue-400 animate-pulse flex-shrink-0"
-              />
-              <p
-                v-if="lastTranscription"
-                class="text-base sm:text-lg text-gray-800 dark:text-gray-200 break-words flex-1"
-              >
-                {{ lastTranscription }}
-              </p>
-              <p v-else class="text-sm text-gray-400 dark:text-gray-500 italic flex-1">
-                {{ $t('keyboard.noTranscription') }}
-              </p>
-            </template>
+          <!-- Microphone state and what the caregiver says: outside the selectable keys -->
+          <div class="flex flex-col flex-1 min-w-0 gap-2 px-4 py-3 overflow-hidden">
+            <CaptureStatusIndicator
+              :status="capture.status.value"
+              :paused-reason="capture.pausedReason.value"
+              :level="audioLevel"
+              :silence-remaining="capture.silenceRemaining.value"
+            />
+            <CaregiverTranscript
+              v-if="caregiverTranscripts.length > 0 || partialText"
+              :history="caregiverTranscripts"
+              :partial="partialText"
+              compact
+            />
+            <p v-else class="text-sm italic text-gray-400 dark:text-gray-500">
+              {{ $t('keyboard.noTranscription') }}
+            </p>
           </div>
         </div>
 
         <div
+          ref="keysGrid"
           class="grid"
           :class="isFullscreen ? 'w-full p-6 flex-1 min-h-0' : 'max-w-5xl mx-auto'"
           :style="keyboardGridStyle"
         >
           <div
             v-if="predictiveCount > 0"
-            ref="predictiveGrid"
             class="grid"
             :style="predictiveGridStyle"
           >
-            <div
+            <button
               v-for="colIndex in predictiveIndices"
               :key="`predictive-${colIndex}`"
+              type="button"
+              :data-cell="getPredictiveCellIndex(colIndex)"
+              :disabled="gridLocked || !cellHasValue(getPredictiveCellIndex(colIndex))"
+              :title="gridLocked ? $t('communicate.capture.gridLocked') : undefined"
               :class="[
-                'border-4 rounded-lg flex items-center justify-center cursor-pointer transition-all duration-200 font-semibold relative overflow-hidden text-2xl text-gray-900 dark:text-white',
-                isCellHighlighted(getPredictiveCellIndex(colIndex))
-                  ? 'border-primary-500 bg-primary-100 dark:bg-primary-900/30 ring-4 ring-primary-300 dark:ring-primary-700'
-                  : 'border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600',
+                'rounded-lg flex items-center justify-center transition-[color,background-color,border-color,opacity,filter] duration-200 font-semibold relative overflow-hidden text-2xl text-gray-900 dark:text-white',
+                getCellClasses(getPredictiveCellIndex(colIndex)),
               ]"
               :style="cellStyle"
-              @click="handlePredictiveClick(colIndex)"
+              @click="selectCellByClick(getPredictiveCellIndex(colIndex))"
             >
-              <div
-                v-if="dwellingCellIndex === getPredictiveCellIndex(colIndex)"
-                class="absolute bottom-0 left-0 h-3 bg-blue-500 transition-all duration-75 ease-linear"
-                :style="{ width: `${getDwellingProgress(getPredictiveCellIndex(colIndex)) * 100}%` }"
-              ></div>
-              {{ formatKeyDisplay(predictiveWords[colIndex] || '') }}
-            </div>
+              <DwellCellFill :feedback="dwellFeedback" :progress="getCellProgress(getPredictiveCellIndex(colIndex))" />
+              <span class="relative z-10">{{ formatKeyDisplay(predictiveWords[colIndex] || '') }}</span>
+            </button>
           </div>
           <div
-            ref="layoutGrid"
             class="grid"
             :style="layoutGridStyle"
           >
             <template v-for="rowIndex in rowIndices" :key="`row-${rowIndex}`">
-              <div
+              <button
                 v-for="colIndex in colIndices"
                 :key="`cell-${rowIndex}-${colIndex}`"
+                type="button"
+                :data-cell="getLayoutCellIndex(rowIndex, colIndex)"
+                :disabled="gridLocked || !cellHasValue(getLayoutCellIndex(rowIndex, colIndex))"
+                :title="gridLocked ? $t('communicate.capture.gridLocked') : undefined"
                 :class="[
-                  'border-4 rounded-lg flex items-center justify-center cursor-pointer transition-all duration-200 font-semibold relative overflow-hidden text-3xl text-gray-900 dark:text-white',
-                  isCellHighlighted(getLayoutCellIndex(rowIndex, colIndex))
-                    ? 'border-primary-500 bg-primary-100 dark:bg-primary-900/30 ring-4 ring-primary-300 dark:ring-primary-700'
-                    : 'border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600',
+                  'rounded-lg flex items-center justify-center transition-[color,background-color,border-color,opacity,filter] duration-200 font-semibold relative overflow-hidden text-3xl text-gray-900 dark:text-white',
+                  getCellClasses(getLayoutCellIndex(rowIndex, colIndex)),
                 ]"
                 :style="cellStyle"
-                @click="handleLayoutClick(rowIndex, colIndex)"
+                @click="selectCellByClick(getLayoutCellIndex(rowIndex, colIndex))"
               >
-                <div
-                  v-if="dwellingCellIndex === getLayoutCellIndex(rowIndex, colIndex)"
-                  class="absolute bottom-0 left-0 h-3 bg-blue-500 transition-all duration-75 ease-linear"
-                  :style="{ width: `${getDwellingProgress(getLayoutCellIndex(rowIndex, colIndex)) * 100}%` }"
-                ></div>
-                {{ getLayoutCellDisplay(rowIndex, colIndex) }}
-              </div>
+                <DwellCellFill :feedback="dwellFeedback" :progress="getCellProgress(getLayoutCellIndex(rowIndex, colIndex))" />
+                <span class="relative z-10">{{ getLayoutCellDisplay(rowIndex, colIndex) }}</span>
+              </button>
             </template>
           </div>
         </div>
 
+        <DwellRing v-if="dwellFeedback === 'ring'" :point="gazePoint" :progress="ringProgress" />
+
         <GazeConnectionAlert :status="gazeConnectionStatus" />
 
+        <!-- Gaze cursor: hidden by default (she may chase it); setting or key G shows it -->
         <EyeTrackingGaze
-          v-if="gazePoint && isConnected"
+          v-if="showGazeCursor && gazePoint && isConnected"
           :gaze-point="gazePoint"
           :tracking-data="trackingData"
           :is-connected="isConnected"
@@ -237,14 +225,23 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, inject, watch } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount, inject, watch, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import EyeTrackingGaze from '../components/EyeTrackingGaze.vue';
 import GazeConnectionAlert from '../components/GazeConnectionAlert.vue';
 import { useEyeTracking } from '../composables/useEyeTracking';
 import { useCalibration } from '../composables/useCalibration';
 import { useSTTEvents } from '../composables/useSTTEvents';
-import { MicrophoneIcon } from '@heroicons/vue/24/solid';
+import { useDwellSelection } from '../composables/useDwellSelection';
+import { useCaptureStatus } from '../composables/useCaptureStatus';
+import { useCaptureSounds } from '../composables/useCaptureSounds';
+import { useGridSettings } from '../composables/useGridSettings';
+import { playSelectionSound, unlockCalibrationAudio } from '../utils/calibrationSound';
+import { dwellCellClasses } from '../utils/dwellCell';
+import CaptureStatusIndicator from '../components/CaptureStatusIndicator.vue';
+import CaregiverTranscript from '../components/CaregiverTranscript.vue';
+import DwellCellFill from '../components/DwellCellFill.vue';
+import DwellRing from '../components/DwellRing.vue';
 import SessionFeedbackForm from '../components/SessionFeedbackForm.vue';
 import { configAPI, keyboardAPI, keyboardLayoutsAPI, speechToTextAPI, usersAPI } from '../services/api';
 import { safeExitFullscreen } from '../utils/fullscreen';
@@ -253,7 +250,7 @@ import type { KeyboardLayoutRead } from '../types/api';
 const { t } = useI18n();
 
 // Inject fullscreen state from App.vue
-const isCommunicationFullscreenApp = inject('isCommunicationFullscreenApp', ref(false));
+const isCommunicationFullscreenApp = inject<Ref<boolean>>('isCommunicationFullscreen', ref(false));
 
 // State
 const isFullscreen = ref(false);
@@ -272,8 +269,9 @@ const pendingFeedbackSessionId = ref<number | null>(null);
 /** Tracks whether the last user action was a key (# / letter) or a word (predictive / layout word) for bar composition rules. */
 const lastUserInputKind = ref<'key' | 'word' | null>(null);
 const predictiveWords = ref<string[]>([]);
-const highlightedCellIndex = ref<number | null>(null);
 const lastTranscription = ref('');
+/** Caregiver sentences of this session, oldest first. */
+const caregiverTranscripts = ref<string[]>([]);
 
 const keyboardLayouts = ref<KeyboardLayoutRead[]>([]);
 const selectedLayoutId = ref<number | null>(null);
@@ -314,14 +312,18 @@ const rowIndices = computed(() => Array.from({ length: layoutRows.value }, (_, i
 const colIndices = computed(() => Array.from({ length: layoutColumns.value }, (_, i) => i));
 const predictiveIndices = computed(() => Array.from({ length: predictiveCount.value }, (_, i) => i));
 
-// Dwelling state
-const dwellTime = ref(2.0);
-const lastActivationMode = ref<'click' | 'gaze_dwell'>('click');
-const lastDwellTimeMs = ref<number | null>(null);
-const dwellingCellIndex = ref<number | null>(null);
-const dwellingStartTime = ref(null); // When dwelling started
-const dwellingProgress = ref(0); // Progress from 0 to 1
-let dwellingInterval = null;
+// Dwell selection settings (Setup > Eye tracking), as on the communication grid
+const {
+  dwellMs,
+  dwellGraceMs,
+  selectionCooldownMs,
+  dwellStartDelayMs,
+  dwellFeedback,
+  selectionSound,
+  captureSound,
+  showGazeCursor,
+  load: loadConfig,
+} = useGridSettings();
 
 const getPredictiveCellIndex = (col: number) => col;
 const getLayoutCellIndex = (row: number, col: number) =>
@@ -362,26 +364,30 @@ const userKeyboardDisplay = computed(() => formatUserKeyboardDisplay(currentText
 const getLayoutCellDisplay = (row: number, col: number) =>
   formatKeyDisplay(getLayoutCellValue(row, col));
 
-const handlePredictiveClick = (col: number) => {
-  const value = predictiveWords.value[col];
-  if (value) {
-    selectWordFromPredictive(value);
-  }
+/** Text of a cell (predictive word or layout key); '' when the cell is empty. */
+const cellValue = (cellIndex: number): string => {
+  if (cellIndex < predictiveCount.value) return predictiveWords.value[cellIndex] ?? '';
+  const layoutIndex = cellIndex - predictiveCount.value;
+  const row = Math.floor(layoutIndex / layoutColumns.value);
+  const col = layoutIndex % layoutColumns.value;
+  return getLayoutCellValue(row, col);
 };
 
-const handleLayoutClick = (row: number, col: number) => {
-  const raw = getLayoutCellValue(row, col);
-  if (!raw?.trim()) {
-    return;
-  }
+const cellHasValue = (cellIndex: number): boolean => stripKeyDisplayPrefix(cellValue(cellIndex)) !== '';
+
+type ActivationMode = 'click' | 'gaze_dwell';
+
+/** Type what the cell holds: predictive sentence, layout word / #key, or a single letter. */
+const activateCell = (cellIndex: number, mode: ActivationMode, dwellTimeMs: number | null) => {
+  const raw = cellValue(cellIndex);
   const inner = stripKeyDisplayPrefix(raw);
-  if (!inner) {
-    return;
-  }
-  if (inner.length === 1) {
-    selectLetter(inner);
+  if (!inner) return;
+  if (cellIndex < predictiveCount.value) {
+    void selectWordFromPredictive(raw, mode, dwellTimeMs);
+  } else if (inner.length === 1) {
+    void selectLetter(inner, mode, dwellTimeMs);
   } else {
-    selectWordFromLayout(raw);
+    void selectWordFromLayout(raw, mode, dwellTimeMs);
   }
 };
 
@@ -403,7 +409,10 @@ const {
 });
 
 const {
-  isSpeaking,
+  connectionStatus: sttConnectionStatus,
+  partialText,
+  audioLevel,
+  isCapturePaused,
   error: sttError,
   on: onSTTEvent,
   connect: connectSTT,
@@ -414,6 +423,31 @@ watch(sttError, (value) => {
   if (value) {
     error.value = value;
   }
+});
+
+// Microphone state shown to the caregiver, as on the communication grid
+const capture = useCaptureStatus({
+  active: isActive,
+  connection: sttConnectionStatus,
+  capturePaused: isCapturePaused,
+  processing: isSearching,
+  audioLevel,
+});
+useCaptureSounds(capture.status, captureSound);
+
+/** The keys wait while the caregiver speaks and while new predictions are generated. */
+const gridLocked = computed(() => isSearching.value || capture.status.value === 'speech');
+
+const dwell = useDwellSelection({
+  dwellMs,
+  graceMs: dwellGraceMs,
+  cooldownMs: selectionCooldownMs,
+  startDelayMs: dwellStartDelayMs,
+  onSelect: (cellIndex, actualDwellMs) => {
+    if (!cellHasValue(cellIndex)) return;
+    if (selectionSound.value) playSelectionSound();
+    activateCell(cellIndex, 'gaze_dwell', actualDwellMs);
+  },
 });
 
 // Update calibration coefficients in eye tracking when they change
@@ -432,11 +466,7 @@ watch(isFullscreen, (newValue) => {
 
 // Grid refs
 const gridContainer = ref(null);
-const predictiveGrid = ref<HTMLElement | null>(null);
-const layoutGrid = ref<HTMLElement | null>(null);
-
-// Cell positions for eye tracking
-const cellPositions = ref([]);
+const keysGrid = ref<HTMLElement | null>(null);
 
 // Computed styles
 const gridContainerStyle = computed(() => {
@@ -480,17 +510,8 @@ const layoutGridStyle = computed(() => ({
 
 const cellStyle = computed(() => {
   if (isFullscreen.value) {
-    // Account for top split bar (user | caregiver) and grid padding
-    const topBarHeight = 88;
-    const gridPadding = 48; // Top and bottom padding (24px * 2)
-    const totalRows = layoutRows.value + (predictiveCount.value > 0 ? 1 : 0);
-    const gapTotal = Math.max(totalRows - 1, 0) * 16;
-    const availableHeight = window.innerHeight - topBarHeight - gridPadding - gapTotal;
-    const cellHeight = Math.max(availableHeight / Math.max(totalRows, 1), 60);
-    return {
-      minHeight: `${cellHeight}px`,
-      height: `${cellHeight}px`,
-    };
+    // Cells fill their grid rows: the grid takes the height left under the top bar.
+    return { minHeight: 0 };
   }
   return {
     minHeight: '80px',
@@ -498,67 +519,81 @@ const cellStyle = computed(() => {
   };
 });
 
-// Check if cell is highlighted
-const isCellHighlighted = (index) => {
-  return highlightedCellIndex.value === index;
-};
+const isCellHighlighted = (cellIndex: number) => dwell.gazeCell.value === cellIndex;
 
-// Get dwelling progress for a cell (0 to 1)
-const getDwellingProgress = (cellIndex) => {
-  if (dwellingCellIndex.value === cellIndex) {
-    return dwellingProgress.value;
+const getCellProgress = (cellIndex: number) => dwell.progress.value[cellIndex] ?? 0;
+
+/** Progress shown by the gaze ring (option "ring"). */
+const ringProgress = computed(() => dwell.leadingProgress());
+
+const getCellClasses = (cellIndex: number) => {
+  if (!cellHasValue(cellIndex)) {
+    return 'border-4 border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 cursor-default';
   }
-  return 0;
+  return dwellCellClasses({
+    selected: dwell.selectedCell.value === cellIndex,
+    highlighted: isCellHighlighted(cellIndex),
+    locked: gridLocked.value,
+  });
 };
 
-// Start dwelling on a cell
-const startDwelling = (cellIndex) => {
-  // Stop any existing dwelling
-  stopDwelling();
-  
-  dwellingCellIndex.value = cellIndex;
-  dwellingStartTime.value = Date.now();
-  dwellingProgress.value = 0;
-  
-  // Update progress every frame (60fps)
-  dwellingInterval = setInterval(() => {
-    if (!dwellingStartTime.value || dwellingCellIndex.value !== cellIndex) {
-      stopDwelling();
-      return;
+/** Key under the gaze (with a value), or null. */
+const cellUnderGaze = (): number | null => {
+  if (!isConnected.value || !gazePoint.value || !keysGrid.value) return null;
+  if (trackingData.value && trackingData.value.valid === false) return null;
+  const { x, y } = gazePoint.value;
+  for (const el of keysGrid.value.querySelectorAll<HTMLElement>('[data-cell]')) {
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) continue;
+    if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+      const cellIndex = Number(el.dataset.cell);
+      return cellHasValue(cellIndex) ? cellIndex : null;
     }
-    
-    const elapsed = (Date.now() - dwellingStartTime.value) / 1000; // seconds
-    const progress = Math.min(elapsed / dwellTime.value, 1.0);
-    dwellingProgress.value = progress;
-    
-    if (progress >= 1.0) {
-      lastActivationMode.value = 'gaze_dwell';
-      lastDwellTimeMs.value = Math.round(dwellTime.value * 1000);
-      if (cellIndex < predictiveCount.value) {
-        handlePredictiveClick(cellIndex);
-      } else {
-        const layoutIndex = cellIndex - predictiveCount.value;
-        const rowIndex = Math.floor(layoutIndex / layoutColumns.value);
-        const colIndex = layoutIndex % layoutColumns.value;
-        handleLayoutClick(rowIndex, colIndex);
-      }
-      lastActivationMode.value = 'click';
-      lastDwellTimeMs.value = null;
-      stopDwelling();
-    }
-  }, 16); // ~60fps
+  }
+  return null;
 };
 
-// Stop dwelling
+// One dwell update per animation frame while the session runs (smooth fill).
+let dwellFrame: number | null = null;
+const dwellLoop = (now: number) => {
+  if (gridLocked.value || !isActive.value || !isFullscreen.value) {
+    dwell.reset();
+  } else {
+    dwell.update(cellUnderGaze(), now);
+  }
+  dwellFrame = requestAnimationFrame(dwellLoop);
+};
+
 const stopDwelling = () => {
-  if (dwellingInterval) {
-    clearInterval(dwellingInterval);
-    dwellingInterval = null;
-  }
-  dwellingCellIndex.value = null;
-  dwellingStartTime.value = null;
-  dwellingProgress.value = 0;
+  dwell.reset();
 };
+
+const selectCellByClick = (cellIndex: number) => {
+  if (gridLocked.value || !cellHasValue(cellIndex)) return;
+  dwell.markSelected(cellIndex);
+  if (selectionSound.value) playSelectionSound();
+  activateCell(cellIndex, 'click', null);
+};
+
+/** Caregiver shortcut during a session: key G shows / hides the gaze cursor. */
+const handleKeydown = (event: KeyboardEvent) => {
+  if (!isActive.value || event.ctrlKey || event.altKey || event.metaKey) return;
+  const target = event.target as HTMLElement | null;
+  if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
+  if (event.key === 'g' || event.key === 'G') {
+    event.preventDefault();
+    showGazeCursor.value = !showGazeCursor.value;
+  }
+};
+
+watch(isConnected, (connected) => {
+  if (!connected) stopDwelling();
+});
+
+// New predictions: every key starts again from zero
+watch(predictiveWords, () => {
+  stopDwelling();
+});
 
 const recordKeyboardStepSelection = async (selectedText: string, activationMode: 'click' | 'gaze_dwell' = 'click', dwellTimeMs: number | null = null) => {
   if (!sessionId.value || stepNumber.value < 1 || !selectedText) {
@@ -615,6 +650,7 @@ const loadPredictiveWords = async (triggeredBy: 'user' | 'caregiver' | null = nu
 
     const words = (response as { words?: string[] }).words || [];
     predictiveWords.value = words.slice(0, predictiveCount.value);
+    if (predictiveWords.value.length > 0) capture.choicesReady();
   } catch (err) {
     console.error('Error loading predictive words:', err);
     predictiveWords.value = [];
@@ -643,9 +679,9 @@ const loadKeyboardLayouts = async () => {
 };
 
 // Predictive cell: replace the whole bar with the chosen sentence; then it counts as a "word" input.
-const selectWordFromPredictive = async (word: string) => {
+const selectWordFromPredictive = async (word: string, mode: ActivationMode, dwellTimeMs: number | null) => {
   const t = word.trim();
-  await recordKeyboardStepSelection(t, lastActivationMode.value, lastDwellTimeMs.value);
+  await recordKeyboardStepSelection(t, mode, dwellTimeMs);
   currentText.value = t;
   lastUserInputKind.value = 'word';
   await loadPredictiveWords('user');
@@ -656,9 +692,9 @@ const selectWordFromPredictive = async (word: string) => {
 };
 
 // Layout cell: word (no #) appends with a space; #… key appends only if previous input was also a key, else replaces line.
-const selectWordFromLayout = async (raw: string) => {
+const selectWordFromLayout = async (raw: string, mode: ActivationMode, dwellTimeMs: number | null) => {
   const t = raw.trim();
-  await recordKeyboardStepSelection(t, lastActivationMode.value, lastDwellTimeMs.value);
+  await recordKeyboardStepSelection(t, mode, dwellTimeMs);
   if (t.startsWith('#')) {
     if (lastUserInputKind.value === 'key') {
       currentText.value = (currentText.value + ' ' + t).trim();
@@ -678,9 +714,9 @@ const selectWordFromLayout = async (raw: string) => {
 };
 
 // Single-letter key: concatenate to previous keys only if last input was a key; otherwise clear and show this letter only.
-const selectLetter = async (letter: string) => {
+const selectLetter = async (letter: string, mode: ActivationMode, dwellTimeMs: number | null) => {
   const keyToken = `<${letter.toUpperCase()}>`;
-  await recordKeyboardStepSelection(`#${letter.toUpperCase()}`, lastActivationMode.value, lastDwellTimeMs.value);
+  await recordKeyboardStepSelection(`#${letter.toUpperCase()}`, mode, dwellTimeMs);
   if (lastUserInputKind.value === 'key') {
     currentText.value = currentText.value + keyToken;
   } else {
@@ -785,18 +821,25 @@ const toggleCommunication = async () => {
   }
 };
 
+// Only recognized words mean the caregiver speaks (voice activity also fires on room noise).
+onSTTEvent('transcription_partial', (event) => capture.speechActivity(event.data.text));
+
 onSTTEvent('transcription', (event) => {
+  capture.speechEnded();
   const transcribedText = event.data.text;
   lastTranscription.value = transcribedText;
+  caregiverTranscripts.value.push(transcribedText.trim());
   loadPredictiveWords('caregiver');
 });
 
 onSTTEvent('error', (event) => {
+  capture.speechEnded();
   error.value = event.data.error;
 });
 
 // Start communication
 const startCommunication = async () => {
+  unlockCalibrationAudio(); // the start click unlocks Web Audio for the selection / capture sounds
   isLoading.value = true;
   error.value = null;
 
@@ -866,7 +909,6 @@ const startCommunication = async () => {
 // Stop communication
 const stopCommunication = async () => {
   stopDwelling();
-  highlightedCellIndex.value = null;
   isLoading.value = true;
   error.value = null;
 
@@ -874,6 +916,7 @@ const stopCommunication = async () => {
     await speechToTextAPI.stop();
     isActive.value = false;
     disconnectSTT();
+    caregiverTranscripts.value = [];
 
     if (sessionId.value) {
       const endedSessionId = sessionId.value;
@@ -944,81 +987,6 @@ const exitFullscreen = () => {
   isFullscreen.value = false;
 };
 
-// Eye tracking detection
-const detectCellFromGaze = () => {
-  if (isSearching.value) {
-    highlightedCellIndex.value = null;
-    stopDwelling();
-    return;
-  }
-
-  if (!gazePoint.value || !isConnected.value || !isFullscreen.value) {
-    highlightedCellIndex.value = null;
-    stopDwelling();
-    return;
-  }
-  
-  const cols = layoutColumns.value;
-  const rows = layoutRows.value;
-
-  if (predictiveCount.value > 0 && predictiveGrid.value) {
-    const rect = predictiveGrid.value.getBoundingClientRect();
-    const cellWidth = rect.width / predictiveCount.value;
-    const relativeX = gazePoint.value.x - rect.left;
-    const relativeY = gazePoint.value.y - rect.top;
-    if (relativeX >= 0 && relativeX <= rect.width && relativeY >= 0 && relativeY <= rect.height) {
-      const col = Math.floor(relativeX / cellWidth);
-      const value = predictiveWords.value[col];
-      const cellIndex = getPredictiveCellIndex(col);
-      if (value) {
-        if (highlightedCellIndex.value !== cellIndex) {
-          highlightedCellIndex.value = cellIndex;
-        }
-        if (dwellingCellIndex.value !== cellIndex) {
-          startDwelling(cellIndex);
-        }
-      } else {
-        highlightedCellIndex.value = null;
-        stopDwelling();
-      }
-      return;
-    }
-  }
-
-  if (!layoutGrid.value) return;
-
-  const rect = layoutGrid.value.getBoundingClientRect();
-  const cellWidth = rect.width / cols;
-  const cellHeight = rect.height / rows;
-  const relativeX = gazePoint.value.x - rect.left;
-  const relativeY = gazePoint.value.y - rect.top;
-  const col = Math.floor(relativeX / cellWidth);
-  const row = Math.floor(relativeY / cellHeight);
-  if (col >= 0 && col < cols && row >= 0 && row < rows) {
-    const cellIndex = getLayoutCellIndex(row, col);
-    const value = getLayoutCellValue(row, col);
-    if (value) {
-      if (highlightedCellIndex.value !== cellIndex) {
-        highlightedCellIndex.value = cellIndex;
-      }
-      if (dwellingCellIndex.value !== cellIndex) {
-        startDwelling(cellIndex);
-      }
-    } else {
-      highlightedCellIndex.value = null;
-      stopDwelling();
-    }
-  } else {
-    highlightedCellIndex.value = null;
-    stopDwelling();
-  }
-};
-
-// Watch gaze point for cell detection
-watch(gazePoint, () => {
-  detectCellFromGaze();
-});
-
 // Handle fullscreen changes
 const handleFullscreenChange = () => {
   const doc = document as Document & {
@@ -1032,20 +1000,6 @@ const handleFullscreenChange = () => {
   }
 };
 
-// Load configuration to get dwell_time
-const loadConfig = async () => {
-  try {
-    const data = await configAPI.get();
-    if (data.eye_tracking?.dwell_time) {
-      dwellTime.value = data.eye_tracking.dwell_time;
-    }
-  } catch (err) {
-    console.error('Error loading config:', err);
-    // Use default dwell_time
-  }
-};
-
-let gazeCheckInterval = null;
 let positionInterval = null;
 let resizeHandler = null;
 
@@ -1072,12 +1026,11 @@ onMounted(() => {
   };
   window.addEventListener('resize', resizeHandler);
   
-  // Check gaze position periodically
-  gazeCheckInterval = setInterval(() => {
-    if (isConnected.value && gazePoint.value && isFullscreen.value) {
-      detectCellFromGaze();
-    }
-  }, 50); // Check every 50ms for smoother dwelling
+  // Gaze dwell: checked on every animation frame
+  dwellFrame = requestAnimationFrame(dwellLoop);
+
+  // Key G shows / hides the gaze cursor during a session
+  window.addEventListener('keydown', handleKeydown);
   
   // Handle fullscreen changes
   document.addEventListener('fullscreenchange', handleFullscreenChange);
@@ -1087,10 +1040,12 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stopDwelling();
-  if (gazeCheckInterval) {
-    clearInterval(gazeCheckInterval);
-    gazeCheckInterval = null;
+  if (dwellFrame !== null) {
+    cancelAnimationFrame(dwellFrame);
+    dwellFrame = null;
   }
+  dwell.dispose();
+  window.removeEventListener('keydown', handleKeydown);
   if (positionInterval) {
     clearInterval(positionInterval);
     positionInterval = null;

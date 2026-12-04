@@ -180,25 +180,12 @@
               :title="gridLocked ? $t('communicate.capture.gridLocked') : undefined"
               :class="[
                 'rounded-lg flex flex-col items-center justify-center transition-[color,background-color,border-color,opacity,filter] duration-200 relative overflow-hidden',
-                gridLocked ? 'cursor-not-allowed opacity-40 grayscale' : 'cursor-pointer',
                 getCellClasses(n),
               ]"
               :style="cellStyle"
               @click="selectCellByClick(n)"
             >
-              <!-- Dwell progress: fills the whole cell (visible in peripheral vision) -->
-              <span
-                v-if="dwellFeedback === 'fill_bottom' && getCellProgress(n) > 0"
-                aria-hidden="true"
-                class="absolute inset-x-0 bottom-0 pointer-events-none bg-primary-400/45 dark:bg-primary-500/45"
-                :style="{ height: `${getCellProgress(n) * 100}%` }"
-              ></span>
-              <span
-                v-else-if="dwellFeedback === 'fill_center' && getCellProgress(n) > 0"
-                aria-hidden="true"
-                class="absolute inset-0 pointer-events-none bg-primary-400/45 dark:bg-primary-500/45"
-                :style="{ clipPath: `circle(${getCellProgress(n) * 71}% at 50% 50%)` }"
-              ></span>
+              <DwellCellFill :feedback="dwellFeedback" :progress="getCellProgress(n)" />
               <span class="relative z-10 w-full h-full">
                 <ChoiceCell :choice="getChoiceForCell(n)" :is-highlighted="isCellHighlighted(n)" />
               </span>
@@ -208,28 +195,7 @@
         </div>
       </div>
 
-      <!-- Dwell ring around the gaze point (option "ring") -->
-      <svg
-        v-if="dwellFeedback === 'ring' && gazePoint && ringProgress > 0"
-        aria-hidden="true"
-        class="fixed z-50 w-24 h-24 -translate-x-1/2 -translate-y-1/2 pointer-events-none transition-[left,top] duration-75 ease-linear"
-        :style="{ left: `${gazePoint.x}px`, top: `${gazePoint.y}px` }"
-        viewBox="0 0 100 100"
-      >
-        <circle cx="50" cy="50" r="40" fill="none" stroke-width="10" class="stroke-white/40 dark:stroke-gray-900/40" />
-        <circle
-          cx="50"
-          cy="50"
-          r="40"
-          fill="none"
-          stroke-width="10"
-          stroke-linecap="round"
-          class="stroke-primary-500"
-          pathLength="100"
-          :stroke-dasharray="`${ringProgress * 100} 100`"
-          transform="rotate(-90 50 50)"
-        />
-      </svg>
+      <DwellRing v-if="dwellFeedback === 'ring'" :point="gazePoint" :progress="ringProgress" />
 
       <GazeConnectionAlert :status="gazeConnectionStatus" />
 
@@ -262,18 +228,18 @@ import { useEyeTracking } from '../composables/useEyeTracking';
 import { useCalibration } from '../composables/useCalibration';
 import { useSTTEvents } from '../composables/useSTTEvents';
 import { useDwellSelection } from '../composables/useDwellSelection';
-import { useCaptureStatus, type CaptureStatus } from '../composables/useCaptureStatus';
-import {
-  playCaptureEndSound,
-  playCaptureStartSound,
-  playSelectionSound,
-  unlockCalibrationAudio,
-} from '../utils/calibrationSound';
+import { useCaptureStatus } from '../composables/useCaptureStatus';
+import { useCaptureSounds } from '../composables/useCaptureSounds';
+import { useGridSettings } from '../composables/useGridSettings';
+import { playSelectionSound, unlockCalibrationAudio } from '../utils/calibrationSound';
+import { dwellCellClasses } from '../utils/dwellCell';
 import EyeTrackingGaze from '../components/EyeTrackingGaze.vue';
 import GazeConnectionAlert from '../components/GazeConnectionAlert.vue';
 import ChoiceCell from '../components/ChoiceCell.vue';
 import CaptureStatusIndicator from '../components/CaptureStatusIndicator.vue';
 import CaregiverTranscript from '../components/CaregiverTranscript.vue';
+import DwellCellFill from '../components/DwellCellFill.vue';
+import DwellRing from '../components/DwellRing.vue';
 import SessionFeedbackForm from '../components/SessionFeedbackForm.vue';
 import { communicationAPI, configAPI, sessionsAPI, speechToTextAPI, usersAPI } from '../services/api';
 import { safeExitFullscreen } from '../utils/fullscreen';
@@ -347,15 +313,6 @@ const transcriptionHistory = computed(() => transcriptions.value.map((entry) => 
  */
 const gridLocked = computed(() => isSearching.value || capture.status.value === 'speech');
 
-// A short sound when the capture of a sentence starts, a different one when it ends.
-watch(capture.status, (status: CaptureStatus, previous: CaptureStatus) => {
-  if (!captureSound.value) return;
-  if (status === 'speech' && previous !== 'speech') {
-    playCaptureStartSound();
-  } else if (previous === 'speech' && status !== 'paused') {
-    playCaptureEndSound();
-  }
-});
 
 // AbortController for in-flight choices requests
 let choicesAbortController: AbortController | null = null;
@@ -390,16 +347,20 @@ const {
 const choices = ref<Choice[]>([]);
 
 // Dwell selection settings (Setup > Eye tracking)
-type DwellFeedback = 'fill_bottom' | 'fill_center' | 'ring';
-const dwellTime = ref(2.0); // seconds
-const dwellMs = computed(() => dwellTime.value * 1000);
-const dwellGraceMs = ref(250);
-const selectionCooldownMs = ref(750);
-const dwellStartDelayMs = ref(300);
-const dwellFeedback = ref<DwellFeedback>('fill_bottom');
-const selectionSound = ref(true);
-const captureSound = ref(true);
-const showGazeCursor = ref(false);
+const {
+  dwellMs,
+  dwellGraceMs,
+  selectionCooldownMs,
+  dwellStartDelayMs,
+  dwellFeedback,
+  selectionSound,
+  captureSound,
+  showGazeCursor,
+  load: loadConfig,
+} = useGridSettings();
+
+// A short sound when the capture of a sentence starts, a different one when it ends.
+useCaptureSounds(capture.status, captureSound);
 
 const dwell = useDwellSelection({
   dwellMs,
@@ -491,17 +452,12 @@ const getCellProgress = (cellNumber: number) => dwell.progress.value[cellNumber]
 /** Progress shown by the gaze ring (option "ring"). */
 const ringProgress = computed(() => dwell.leadingProgress());
 
-const getCellClasses = (cellNumber: number) => {
-  if (dwell.selectedCell.value === cellNumber) {
-    // 3. Selected: green flash + pop
-    return 'border-4 border-green-500 bg-green-100 dark:bg-green-800/60 ring-8 ring-green-400/70 animate-selection-pop';
-  }
-  if (isCellHighlighted(cellNumber)) {
-    // 1. Gaze is on the cell
-    return 'border-4 border-primary-600 dark:border-primary-400 bg-primary-50 dark:bg-primary-900/40 ring-4 ring-primary-300 dark:ring-primary-700';
-  }
-  return 'border-4 border-primary-400 dark:border-primary-500 bg-white dark:bg-gray-700 hover:bg-primary-50 dark:hover:bg-primary-900/20 hover:border-primary-500 dark:hover:border-primary-400';
-};
+const getCellClasses = (cellNumber: number) =>
+  dwellCellClasses({
+    selected: dwell.selectedCell.value === cellNumber,
+    highlighted: isCellHighlighted(cellNumber),
+    locked: gridLocked.value,
+  });
 
 /** Choice cell under the gaze, or null (outside the cells, invalid gaze, loading). */
 const cellUnderGaze = (): number | null => {
@@ -1099,38 +1055,6 @@ const loadDisplayScaleFactor = async () => {
   } catch (err) {
     console.error('Error getting display scale factor:', err);
     displayScaleFactor.value = window.devicePixelRatio || 1.0;
-  }
-};
-
-// Load configuration to get dwell_time
-const loadConfig = async () => {
-  try {
-    const data = (await configAPI.get()) as {
-      eye_tracking?: {
-        dwell_time?: number
-        dwell_feedback?: string
-        dwell_grace_ms?: number
-        dwell_start_delay_ms?: number
-        selection_cooldown_ms?: number
-        selection_sound?: boolean
-        capture_sound?: boolean
-        show_gaze_cursor?: boolean
-      }
-    };
-    const et = data.eye_tracking ?? {};
-    if (et.dwell_time) dwellTime.value = et.dwell_time;
-    if (et.dwell_feedback === 'fill_bottom' || et.dwell_feedback === 'fill_center' || et.dwell_feedback === 'ring') {
-      dwellFeedback.value = et.dwell_feedback;
-    }
-    if (typeof et.dwell_grace_ms === 'number') dwellGraceMs.value = et.dwell_grace_ms;
-    if (typeof et.dwell_start_delay_ms === 'number') dwellStartDelayMs.value = et.dwell_start_delay_ms;
-    if (typeof et.selection_cooldown_ms === 'number') selectionCooldownMs.value = et.selection_cooldown_ms;
-    if (typeof et.selection_sound === 'boolean') selectionSound.value = et.selection_sound;
-    if (typeof et.capture_sound === 'boolean') captureSound.value = et.capture_sound;
-    if (typeof et.show_gaze_cursor === 'boolean') showGazeCursor.value = et.show_gaze_cursor;
-  } catch (err) {
-    console.error('Error loading config:', err);
-    // Use default dwell_time
   }
 };
 

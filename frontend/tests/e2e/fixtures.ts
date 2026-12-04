@@ -23,6 +23,24 @@ export const DWELL = {
 
 export const CHOICES = ['Water', 'Eat', 'Play', 'Sleep']
 
+/** Keyboard: 2 predictive cells over a 2 × 3 layout (one empty cell). */
+export const PREDICTIONS = ['I want water', 'Hello']
+export const KEYBOARD_LAYOUT = {
+  id: 1,
+  name: 'Test layout',
+  description: null,
+  rows: 2,
+  columns: 3,
+  predictive_cells: 2,
+  cells: [
+    ['A', 'B', '#Yes'],
+    ['C', 'D', ''],
+  ],
+  sort_order: 0,
+  created_at: '2026-01-01T00:00:00',
+  updated_at: '2026-01-01T00:00:00',
+}
+
 type Json = Record<string, unknown>
 
 export class FakeBackend {
@@ -31,7 +49,10 @@ export class FakeBackend {
   choiceRequests = 0
   /** Calls without a fake answer (answered 404). */
   readonly unexpected: string[] = []
-  /** Delay before POST /communication/choices answers (to observe "processing"). */
+  /** Bodies of POST /keyboard/session-selection (keys typed), in order. */
+  readonly keyboardSelections: Json[] = []
+  predictionRequests = 0
+  /** Delay before POST /communication/choices and /keyboard/predictions answer (to observe "processing"). */
   choicesDelayMs = 0
   /** Setup option "Sounds when the caregiver speaks", as served by GET /config. */
   captureSound = true
@@ -77,7 +98,19 @@ export class FakeBackend {
         },
       })
     }
-    if (key === 'GET /users' || key === 'GET /caregivers' || key === 'GET /keyboards') return json([])
+    if (key === 'GET /users' || key === 'GET /caregivers') return json([])
+    if (key === 'GET /keyboards') return json([KEYBOARD_LAYOUT])
+    if (/^(POST|PUT) \/keyboard\/sessions(\/\d+)?$/.test(key)) return json({ id: 1 })
+    if (key === 'POST /keyboard/predictions') {
+      this.predictionRequests += 1
+      if (this.choicesDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.choicesDelayMs))
+      return json({ words: PREDICTIONS })
+    }
+    if (key === 'POST /keyboard/session-selection') {
+      this.keyboardSelections.push(request.postDataJSON() as Json)
+      return json({ success: true })
+    }
+    if (key === 'POST /keyboard/tts') return json({ success: true })
     if (key === 'GET /speech-to-text/status') return json({ is_active: false, websocket_connections: 0 })
     if (key === 'POST /speech-to-text/start' || key === 'POST /speech-to-text/stop') {
       return json({ success: true, message: 'ok' })

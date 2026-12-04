@@ -3,6 +3,7 @@
     <!-- Valid Gaze Point -->
     <div
       v-if="currentGazePoint && isConnected && currentTrackingData?.valid"
+      data-testid="gaze-cursor"
       :style="{
         left: `${currentGazePoint.x}px`,
         top: `${currentGazePoint.y}px`,
