@@ -76,5 +76,5 @@ class CaregiverService:
         caregiver = await self._session.get(Caregiver, caregiver_id)
         if not caregiver:
             raise EntityNotFoundError("Caregiver", caregiver_id)
-        self._session.delete(caregiver)
+        await self._session.delete(caregiver)
         await self._session.commit()

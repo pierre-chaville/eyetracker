@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import List
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 
 from app.dependencies import get_keyboard_layout_service
 from app.schemas.keyboard_layout import (
@@ -11,8 +11,16 @@ from app.schemas.keyboard_layout import (
     KeyboardLayoutUpdate,
 )
 from app.services.keyboard_layouts import KeyboardLayoutService
+from app.utils.exceptions import EntityNotFoundError
 
 router = APIRouter(tags=["keyboards"])
+
+
+def _not_found(exc: EntityNotFoundError) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=f"{exc.entity} with id {exc.entity_id} not found",
+    )
 
 
 @router.get("/keyboards", response_model=List[KeyboardLayoutRead])
@@ -31,7 +39,10 @@ async def get_keyboard(
     service: KeyboardLayoutService = Depends(get_keyboard_layout_service),
 ) -> KeyboardLayoutRead:
     """Get a keyboard layout (KeyboardLayoutRead)."""
-    return await service.get_layout(keyboard_id)
+    try:
+        return await service.get_layout(keyboard_id)
+    except EntityNotFoundError as exc:
+        raise _not_found(exc) from exc
 
 
 @router.post(
@@ -54,7 +65,10 @@ async def update_keyboard(
     service: KeyboardLayoutService = Depends(get_keyboard_layout_service),
 ) -> KeyboardLayoutRead:
     """Update a keyboard layout (KeyboardLayoutRead)."""
-    return await service.update_layout(keyboard_id, payload)
+    try:
+        return await service.update_layout(keyboard_id, payload)
+    except EntityNotFoundError as exc:
+        raise _not_found(exc) from exc
 
 
 @router.delete(
@@ -67,5 +81,8 @@ async def delete_keyboard(
     service: KeyboardLayoutService = Depends(get_keyboard_layout_service),
 ) -> Response:
     """Delete a keyboard layout."""
-    await service.delete_layout(keyboard_id)
+    try:
+        await service.delete_layout(keyboard_id)
+    except EntityNotFoundError as exc:
+        raise _not_found(exc) from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)

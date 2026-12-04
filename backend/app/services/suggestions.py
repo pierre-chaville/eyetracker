@@ -6,7 +6,6 @@ different prompts and response shape by mode ("communication" | "keyboard").
 """
 from __future__ import annotations
 
-import re
 from datetime import datetime
 from typing import List, Literal, Optional, TypedDict
 
@@ -39,18 +38,6 @@ _FALLBACK_CHOICES: List[SuggestionItem] = [
 ]
 
 
-def _normalize_keyboard_current_text(current_text: str | None) -> str:
-    """Normalize current_text for keyboard: '<A> <B>' -> 'AB' for multi-letter prompts."""
-    if not current_text or not current_text.strip():
-        return ""
-    words = current_text.split()
-    normalized = []
-    for word in words:
-        match = re.match(r"^<([A-Za-z])>$", word)
-        normalized.append(match.group(1) if match else word)
-    return " ".join(normalized)
-
-
 class SuggestionsService:
     """Unified service for generating LLM suggestions (communication grid or keyboard)."""
 
@@ -70,7 +57,7 @@ class SuggestionsService:
             request: Context (user_id, caregiver_id, conversation_history, current_text,
                 and optionally session_id, step_number for communication).
             mode: "communication" uses communicate_prompt and can persist a step;
-                "keyboard" uses keyboard_prompt or keyboard_multiple_letters_prompt.
+                "keyboard" uses keyboard_prompt; typed letters are sent as is ("<B><O>").
 
         Returns:
             List of {text, probability}, ordered by probability descending.
@@ -92,7 +79,6 @@ class SuggestionsService:
             current_text = request.current_text or ""
 
             if mode == "keyboard":
-                normalized = _normalize_keyboard_current_text(current_text)
                 system_prompt = config.keyboard_prompt or (
                     "You are a helpful assistant that suggests words for text input."
                 )

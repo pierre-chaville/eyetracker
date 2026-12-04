@@ -106,5 +106,5 @@ class KeyboardLayoutService:
         layout = await self._session.get(KeyboardLayout, layout_id)
         if not layout:
             raise EntityNotFoundError("KeyboardLayout", layout_id)
-        self._session.delete(layout)
+        await self._session.delete(layout)
         await self._session.commit()

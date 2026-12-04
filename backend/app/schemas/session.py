@@ -64,18 +64,18 @@ class CommunicationSessionRead(BaseModel):
         from_attributes = True
 
 
+class ChoiceData(BaseModel):
+    text: str
+    probability: float
+
+
 class SessionStepCreate(BaseModel):
     session_id: int
     step_number: int
     message_role: Optional[str] = None
     message_content: Optional[str] = None
-    choices: Optional[List[Dict[str, float]]] = None
+    choices: Optional[List[ChoiceData]] = None
     selected_choice_text: Optional[str] = None
-
-
-class ChoiceData(BaseModel):
-    text: str
-    probability: float
 
 
 class SessionStepRead(BaseModel):

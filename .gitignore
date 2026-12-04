@@ -66,3 +66,4 @@ host/IrisWebView2/obj/
 # Playwright
 frontend/test-results/
 frontend/playwright-report/
+frontend/coverage/

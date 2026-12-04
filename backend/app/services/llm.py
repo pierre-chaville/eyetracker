@@ -6,7 +6,6 @@ invokes the choices chain, and maps results to the API shape.
 """
 from __future__ import annotations
 
-import sys
 from typing import Any, List, Optional, TypedDict
 
 from langchain_anthropic import ChatAnthropic
@@ -175,12 +174,13 @@ class LLMService:
             context=context,
             conversation_history=conversation_history,
         )
-        print(system_prompt)
-        print(context)
-        print(conversation_history)
-        print(user_notes)
-        print(caregiver_description)
-        print(current_text)
+        # Sizes only: the prompt context holds personal data (user notes, conversation).
+        logger.debug(
+            "generate_choices: prompt %d chars, context %d chars, %d history messages",
+            len(system_prompt),
+            len(context),
+            len(conversation_history),
+        )
         # Through OpenRouter, tool calling works on far more models than JSON-schema output.
         structured_llm = (
             self._llm.with_structured_output(ChoicesOutput, method="function_calling")

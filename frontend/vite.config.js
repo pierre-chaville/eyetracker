@@ -20,6 +20,12 @@ export default defineConfig({
   test: {
     include: ['tests/unit/**/*.spec.ts'],
     environment: 'node',
+    coverage: {
+      provider: 'v8',
+      include: ['src/**'],
+      exclude: ['src/types/**'],
+      reporter: ['text', 'html'],
+    },
   },
 });
 

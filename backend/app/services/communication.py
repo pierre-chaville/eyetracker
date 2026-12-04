@@ -176,8 +176,8 @@ class CommunicationSessionService:
         result = await self._session.execute(steps_statement)
         steps = list(result.scalars().all())
         for step in steps:
-            self._session.delete(step)
-        self._session.delete(session)
+            await self._session.delete(step)
+        await self._session.delete(session)
         await self._session.commit()
 
     async def create_session_step(
@@ -190,10 +190,7 @@ class CommunicationSessionService:
             raise EntityNotFoundError("Session", session_id)
         choices_json = None
         if step_data.choices:
-            choices_json = [
-                {"text": c.get("text", ""), "probability": c.get("probability", 0.0)}
-                for c in step_data.choices
-            ]
+            choices_json = [c.model_dump() for c in step_data.choices]
         step = SessionStep(
             session_id=session_id,
             step_number=step_data.step_number,

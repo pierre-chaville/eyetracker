@@ -22,7 +22,8 @@ from sqlmodel import SQLModel
 from app import models  # noqa: F401  (registers all tables on SQLModel.metadata)
 from app.database import get_session
 from app.main import app
-from app.models import User
+from app.models import Caregiver, User
+from app.schemas.config import ConfigModel
 
 Point = tuple[float, float]
 Affine = dict[str, float]
@@ -186,8 +187,10 @@ def ws_connect() -> Iterator[Callable[[str], AsgiWebSocket]]:
 def make_user(db: AsyncSession) -> Callable[..., Any]:
     """Insert a user directly in the test database."""
 
-    async def _make(name: str = "Test user", calibration: str | None = None) -> User:
-        user = User(name=name, calibration=calibration)
+    async def _make(
+        name: str = "Test user", calibration: str | None = None, notes: str | None = None
+    ) -> User:
+        user = User(name=name, calibration=calibration, notes=notes)
         db.add(user)
         await db.commit()
         await db.refresh(user)
@@ -230,5 +233,113 @@ def calibration_payload(
             "screen_height": 1080,
             "settings": {"dwell_ms": 1200},
         }
+
+    return _make
+
+
+# --- LLM, config, speech and pictogram fakes ------------------------------------------------
+
+
+class FakeLLM:
+    """Stands in for LLMService: records calls, answers with fixed choices or an error."""
+
+    def __init__(self) -> None:
+        self.choices: list[dict[str, Any]] = [
+            {"text": "I want water", "probability": 0.6, "arasaac_keywords": ["water", "drink"]},
+            {"text": "I am tired", "probability": 0.3, "arasaac_keywords": ["tired"]},
+            {"text": "Play", "probability": 0.2, "arasaac_keywords": None},
+        ]
+        self.error: Exception | None = None
+        self.analysis = "## Summary\nGood session."
+        self.choice_calls: list[dict[str, Any]] = []
+        self.text_calls: list[tuple[str, str]] = []
+        self.created_with: list[dict[str, Any]] = []
+
+    def factory(self, **kwargs: Any) -> FakeLLM:
+        """Replacement for `get_llm_service(provider=..., model=..., temperature=...)`."""
+        self.created_with.append(kwargs)
+        return self
+
+    async def generate_choices(self, **kwargs: Any) -> list[dict[str, Any]]:
+        self.choice_calls.append(kwargs)
+        if self.error:
+            raise self.error
+        return [dict(c) for c in self.choices]
+
+    async def generate_plain_text(self, system_prompt: str, user_message: str) -> str:
+        self.text_calls.append((system_prompt, user_message))
+        if self.error:
+            raise self.error
+        return self.analysis
+
+
+@pytest.fixture
+def fake_llm(monkeypatch: pytest.MonkeyPatch) -> FakeLLM:
+    llm = FakeLLM()
+    monkeypatch.setattr("app.services.suggestions.get_llm_service", llm.factory)
+    monkeypatch.setattr("app.services.llm.get_llm_service", llm.factory)  # session analysis
+    return llm
+
+
+@pytest.fixture
+def app_config(monkeypatch: pytest.MonkeyPatch) -> ConfigModel:
+    """Config served instead of config.json (mutable per test)."""
+    config = ConfigModel(
+        provider="openai",
+        model="test-model",
+        temperature=0.2,
+        communicate_prompt="COMMUNICATE PROMPT",
+        keyboard_prompt="KEYBOARD PROMPT",
+        tts_language="fr-FR",
+    )
+    monkeypatch.setattr("app.services.suggestions.load_config", lambda: config)
+    monkeypatch.setattr("app.services.communication.load_config", lambda: config)
+    return config
+
+
+class FakeSpeech:
+    def __init__(self) -> None:
+        self.spoken: list[str] = []
+
+    async def speak_text(self, text: str) -> str | None:
+        self.spoken.append(text)
+        return "UklGRg=="  # base64 of the first bytes of a WAV file
+
+
+@pytest.fixture
+def fake_speech(monkeypatch: pytest.MonkeyPatch) -> FakeSpeech:
+    speech = FakeSpeech()
+    monkeypatch.setattr("app.services.communication.speak_text", speech.speak_text)
+    return speech
+
+
+class FakeArasaac:
+    """Pictogram lookup: a URL per first keyword, nothing for keywords in `unknown`."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[list[str], str]] = []
+        self.unknown: set[str] = set()
+
+    async def resolve_pictogram_url(self, keywords: list[str], locale: str = "en") -> str | None:
+        self.calls.append((list(keywords), locale))
+        known = [k for k in keywords if k not in self.unknown]
+        return f"https://pictos.test/{known[0]}.png" if known else None
+
+
+@pytest.fixture
+def fake_arasaac(monkeypatch: pytest.MonkeyPatch) -> FakeArasaac:
+    arasaac = FakeArasaac()
+    monkeypatch.setattr("app.services.arasaac.resolve_pictogram_url", arasaac.resolve_pictogram_url)
+    return arasaac
+
+
+@pytest.fixture
+def make_caregiver(db: AsyncSession) -> Callable[..., Any]:
+    async def _make(name: str = "Caregiver", description: str | None = None) -> Caregiver:
+        caregiver = Caregiver(name=name, description=description)
+        db.add(caregiver)
+        await db.commit()
+        await db.refresh(caregiver)
+        return caregiver
 
     return _make
