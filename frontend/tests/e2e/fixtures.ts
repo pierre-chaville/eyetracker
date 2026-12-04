@@ -31,13 +31,30 @@ export class FakeBackend {
   choiceRequests = 0
   /** Calls without a fake answer (answered 404). */
   readonly unexpected: string[] = []
+  /** Delay before POST /communication/choices answers (to observe "processing"). */
+  choicesDelayMs = 0
+  /** Setup option "Sounds when the caregiver speaks", as served by GET /config. */
+  captureSound = true
+
+  private speech: WebSocketRoute | null = null
 
   async install(page: Page): Promise<void> {
     await page.route(/^http:\/\/localhost:8080\/api\/v1\//, (route) => this.handle(route))
     await page.routeWebSocket(/\/api\/v1\/ws\/speech-to-text$/, (ws) => {
+      this.speech = ws
       ws.send(JSON.stringify({ type: 'connected', data: { message: 'WebSocket connected' }, timestamp: new Date().toISOString() }))
       ws.onMessage((message) => ws.send(JSON.stringify({ type: 'pong', data: message })))
     })
+  }
+
+  get isSpeechConnected(): boolean {
+    return this.speech !== null
+  }
+
+  /** Push a speech-to-text event, as the backend does while the microphone captures. */
+  sendSpeechEvent(type: string, data: Json = {}): void {
+    if (!this.speech) throw new Error('The app has no speech-to-text WebSocket open')
+    this.speech.send(JSON.stringify({ type, data, timestamp: new Date().toISOString() }))
   }
 
   private async handle(route: Route): Promise<void> {
@@ -55,6 +72,7 @@ export class FakeBackend {
           selection_cooldown_ms: DWELL.cooldownMs,
           dwell_feedback: 'fill_bottom',
           selection_sound: false,
+          capture_sound: this.captureSound,
           show_gaze_cursor: false,
         },
       })
@@ -67,6 +85,7 @@ export class FakeBackend {
     if (/^(POST|PUT) \/communication\/sessions(\/\d+)?$/.test(key)) return json({ id: 1 })
     if (key === 'POST /communication/choices') {
       this.choiceRequests += 1
+      if (this.choicesDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.choicesDelayMs))
       return json({ choices: CHOICES.map((text, i) => ({ id: `c${i + 1}`, text })) })
     }
     if (key === 'POST /communication/select') {

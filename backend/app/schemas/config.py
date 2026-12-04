@@ -18,6 +18,7 @@ class EyeTrackingConfig(BaseModel):
     dwell_grace_ms: int = 250  # gaze may leave a cell this long: progress decays, not reset
     selection_cooldown_ms: int = 750  # no new selection right after one
     selection_sound: bool = True
+    capture_sound: bool = True  # tones when the caregiver's sentence capture starts / ends
     show_gaze_cursor: bool = False
 
 

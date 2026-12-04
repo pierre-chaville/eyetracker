@@ -125,54 +125,46 @@
               :style="cellStyle"
               @click="isFullscreen && stopCommunication()"
             >
-              <div class="w-full h-full flex flex-col">
-                <!-- Searching indicator -->
-                <div v-if="isSearching" class="mb-2 flex items-center justify-center space-x-2">
-                  <svg class="w-5 h-5 text-amber-500 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
-                  </svg>
-                  <span class="text-xs text-amber-500 font-medium">
-                    {{ $t('communicate.searching') }}
-                  </span>
-                </div>
-                <!-- Speech Started Indicator -->
-                <div v-else-if="isSpeaking" class="mb-2 flex items-center justify-center space-x-2">
-                  <MicrophoneIcon class="w-5 h-5 text-blue-600 dark:text-blue-400 animate-pulse" />
-                  <span class="text-xs text-blue-600 dark:text-blue-400 font-medium">
-                    {{ $t('communicate.speaking') }}
-                  </span>
-                </div>
+              <div class="flex flex-col w-full h-full min-h-0 gap-2">
+                <!-- Microphone state for the caregiver: outside the selectable cells -->
+                <CaptureStatusIndicator
+                  :status="capture.status.value"
+                  :paused-reason="capture.pausedReason.value"
+                  :level="audioLevel"
+                  :silence-remaining="capture.silenceRemaining.value"
+                  class="shrink-0"
+                />
+
+                <!-- What the caregiver says, live, then the latest sentence -->
+                <CaregiverTranscript
+                  :history="transcriptionHistory"
+                  :partial="partialText"
+                  class="shrink"
+                />
 
                 <!-- User's Text (from selected choices) - Last sentence large, previous 2 smaller -->
-                <div class="flex-1 flex flex-col justify-center items-center text-center">
-                  <div v-if="textLines.length > 0" class="mb-2 space-y-1">
+                <div
+                  :class="[
+                    'flex flex-col flex-1 min-h-0 justify-center items-center text-center',
+                    (transcriptionHistory.length > 0 || partialText) && 'pt-2 border-t border-gray-300 dark:border-gray-600',
+                  ]"
+                >
+                  <div v-if="textLines.length > 0" class="space-y-1">
                     <!-- Previous sentences (last 2, excluding the last one) - smaller and lighter -->
-                    <div v-if="textLines.length > 1" class="space-y-1 mb-2">
-                      <div
-                        v-for="(line, index) in textLines.slice(0, -1).slice(-2)"
-                        :key="`prev-${index}`"
-                        class="break-words text-xl font-normal text-gray-400 dark:text-gray-500"
-                      >
-                        {{ line }}
-                      </div>
+                    <div
+                      v-for="(line, index) in textLines.slice(0, -1).slice(-2)"
+                      :key="`prev-${index}`"
+                      class="break-words text-lg font-normal text-gray-400 dark:text-gray-500"
+                    >
+                      {{ line }}
                     </div>
                     <!-- Last sentence - large and bold -->
-                    <div class="break-words text-4xl font-semibold text-gray-900 dark:text-white">
+                    <div class="break-words text-3xl font-semibold text-gray-900 dark:text-white">
                       {{ textLines[textLines.length - 1] }}
                     </div>
                   </div>
                   <div v-else class="text-gray-400 dark:text-gray-500 text-xl italic">
                     {{ $t('communicate.noText') }}
-                  </div>
-                </div>
-
-                <!-- Caregiver Transcriptions - Small Font at Bottom -->
-                <div v-if="transcriptions.length > 0" class="mt-auto pt-2 border-t border-gray-300 dark:border-gray-600">
-                  <div class="text-xs text-gray-500 dark:text-gray-400 max-h-16 overflow-y-auto">
-                    <div v-for="(transcription, index) in transcriptions.slice(-3)" :key="index" class="mb-1">
-                      {{ transcription.text }}
-                    </div>
                   </div>
                 </div>
               </div>
@@ -184,8 +176,11 @@
               type="button"
               :data-cell="n"
               :aria-label="getChoiceForCell(n)?.text || undefined"
+              :disabled="gridLocked"
+              :title="gridLocked ? $t('communicate.capture.gridLocked') : undefined"
               :class="[
-                'rounded-lg flex flex-col items-center justify-center cursor-pointer transition-colors duration-150 relative overflow-hidden',
+                'rounded-lg flex flex-col items-center justify-center transition-[color,background-color,border-color,opacity,filter] duration-200 relative overflow-hidden',
+                gridLocked ? 'cursor-not-allowed opacity-40 grayscale' : 'cursor-pointer',
                 getCellClasses(n),
               ]"
               :style="cellStyle"
@@ -263,15 +258,22 @@
 import { ref, computed, onMounted, onBeforeUnmount, watch, inject, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import axios from 'axios';
-import { MicrophoneIcon } from '@heroicons/vue/24/solid';
 import { useEyeTracking } from '../composables/useEyeTracking';
 import { useCalibration } from '../composables/useCalibration';
 import { useSTTEvents } from '../composables/useSTTEvents';
 import { useDwellSelection } from '../composables/useDwellSelection';
-import { playSelectionSound, unlockCalibrationAudio } from '../utils/calibrationSound';
+import { useCaptureStatus, type CaptureStatus } from '../composables/useCaptureStatus';
+import {
+  playCaptureEndSound,
+  playCaptureStartSound,
+  playSelectionSound,
+  unlockCalibrationAudio,
+} from '../utils/calibrationSound';
 import EyeTrackingGaze from '../components/EyeTrackingGaze.vue';
 import GazeConnectionAlert from '../components/GazeConnectionAlert.vue';
 import ChoiceCell from '../components/ChoiceCell.vue';
+import CaptureStatusIndicator from '../components/CaptureStatusIndicator.vue';
+import CaregiverTranscript from '../components/CaregiverTranscript.vue';
 import SessionFeedbackForm from '../components/SessionFeedbackForm.vue';
 import { communicationAPI, configAPI, sessionsAPI, speechToTextAPI, usersAPI } from '../services/api';
 import { safeExitFullscreen } from '../utils/fullscreen';
@@ -298,7 +300,9 @@ let fullscreenChangeHandlers: Array<{ event: string; handler: (event: Event) => 
 
 const {
   connectionStatus: sttConnectionStatus,
-  isSpeaking,
+  partialText,
+  audioLevel,
+  isCapturePaused,
   error: sttError,
   on: onSTTEvent,
   connect: connectSTT,
@@ -325,6 +329,33 @@ const choiceCount = ref<ChoiceCount>(isChoiceCount(storedChoiceCount) ? storedCh
 
 // Searching state (backend generating choices)
 const isSearching = ref(false);
+
+// Microphone state shown to the caregiver (paused / listening / speech / processing / ready)
+const capture = useCaptureStatus({
+  active: isActive,
+  connection: sttConnectionStatus,
+  capturePaused: isCapturePaused,
+  processing: isSearching,
+  audioLevel,
+});
+
+const transcriptionHistory = computed(() => transcriptions.value.map((entry) => entry.text));
+
+/**
+ * The grid waits while the caregiver speaks and while new choices are generated: the
+ * current ones are about to change, so a selection now would answer the wrong question.
+ */
+const gridLocked = computed(() => isSearching.value || capture.status.value === 'speech');
+
+// A short sound when the capture of a sentence starts, a different one when it ends.
+watch(capture.status, (status: CaptureStatus, previous: CaptureStatus) => {
+  if (!captureSound.value) return;
+  if (status === 'speech' && previous !== 'speech') {
+    playCaptureStartSound();
+  } else if (previous === 'speech' && status !== 'paused') {
+    playCaptureEndSound();
+  }
+});
 
 // AbortController for in-flight choices requests
 let choicesAbortController: AbortController | null = null;
@@ -367,6 +398,7 @@ const selectionCooldownMs = ref(750);
 const dwellStartDelayMs = ref(300);
 const dwellFeedback = ref<DwellFeedback>('fill_bottom');
 const selectionSound = ref(true);
+const captureSound = ref(true);
 const showGazeCursor = ref(false);
 
 const dwell = useDwellSelection({
@@ -490,7 +522,7 @@ const cellUnderGaze = (): number | null => {
 // One dwell update per animation frame while the session runs (smooth fill).
 let dwellFrame: number | null = null;
 const dwellLoop = (now: number) => {
-  if (isSearching.value || !isActive.value) {
+  if (gridLocked.value || !isActive.value) {
     dwell.reset();
   } else {
     dwell.update(cellUnderGaze(), now);
@@ -505,7 +537,7 @@ const stopDwelling = () => {
 
 const selectCellByClick = (cellNumber: number) => {
   const choice = getChoiceForCell(cellNumber);
-  if (!choice || !isActive.value) return;
+  if (!choice || !isActive.value || gridLocked.value) return;
   dwell.markSelected(cellNumber);
   if (selectionSound.value) playSelectionSound();
   void selectChoice(choice, 'click');
@@ -557,6 +589,7 @@ const loadChoices = async () => {
 
     if (signal.aborted) return;
     choices.value = response.choices || [];
+    if (choices.value.length > 0) capture.choicesReady();
   } catch (err) {
     if (axios.isCancel(err) || (err instanceof DOMException && err.name === 'AbortError')) return;
     console.error('Error loading choices:', err);
@@ -788,7 +821,12 @@ const selectChoice = async (choice, activationMode: 'click' | 'gaze_dwell' = 'cl
   }
 };
 
+// Only recognized words mean the caregiver speaks: `speech_started` (voice activity) also
+// fires on room noise, and would keep the grid locked most of the time.
+onSTTEvent('transcription_partial', (event) => capture.speechActivity(event.data.text));
+
 onSTTEvent('transcription', (event) => {
+  capture.speechEnded();
   if (!isActive.value) return;
   const transcribedText = event.data.text.trim();
   conversationHistory.value.push({
@@ -803,6 +841,7 @@ onSTTEvent('transcription', (event) => {
 });
 
 onSTTEvent('error', (event) => {
+  capture.speechEnded();
   error.value = event.data.error;
 });
 
@@ -1074,6 +1113,7 @@ const loadConfig = async () => {
         dwell_start_delay_ms?: number
         selection_cooldown_ms?: number
         selection_sound?: boolean
+        capture_sound?: boolean
         show_gaze_cursor?: boolean
       }
     };
@@ -1086,6 +1126,7 @@ const loadConfig = async () => {
     if (typeof et.dwell_start_delay_ms === 'number') dwellStartDelayMs.value = et.dwell_start_delay_ms;
     if (typeof et.selection_cooldown_ms === 'number') selectionCooldownMs.value = et.selection_cooldown_ms;
     if (typeof et.selection_sound === 'boolean') selectionSound.value = et.selection_sound;
+    if (typeof et.capture_sound === 'boolean') captureSound.value = et.capture_sound;
     if (typeof et.show_gaze_cursor === 'boolean') showGazeCursor.value = et.show_gaze_cursor;
   } catch (err) {
     console.error('Error loading config:', err);

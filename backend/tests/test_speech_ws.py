@@ -37,15 +37,10 @@ class FakeSpeechToTextService:
     instances: list[FakeSpeechToTextService] = []
     fail_on_start = False
 
-    def __init__(
-        self,
-        on_speech_started: Callable[[], None],
-        on_transcription: Callable[[str], None],
-        on_error: Callable[[str], None],
-    ) -> None:
+    def __init__(self, on_event: Callable[[SpeechEventType, dict[str, Any]], None]) -> None:
         self.is_active = False
         self.start_args: dict[str, Any] | None = None
-        self.callbacks = (on_speech_started, on_transcription, on_error)
+        self.on_event = on_event
         FakeSpeechToTextService.instances.append(self)
 
     def start(self, language: str = "fr", model: str = "nova-2") -> None:
@@ -244,3 +239,31 @@ async def test_start_without_stt_dependencies_is_503(
     response = await client.post("/speech-to-text/start")
 
     assert response.status_code == 503
+
+
+async def test_events_of_a_running_capture_reach_the_websocket(
+    client: httpx.AsyncClient,
+    ws_connect: Connect,
+    broadcaster: WebSocketBroadcaster,
+    fake_stt: type[FakeSpeechToTextService],
+) -> None:
+    async with ws_connect(WS_PATH) as ws:
+        await ws.receive_json()
+        assert (await client.post("/speech-to-text/start")).status_code == 200
+        emit = fake_stt.instances[0].on_event
+
+        sequence = [
+            (SpeechEventType.CAPTURE_RESUMED, {}),
+            (SpeechEventType.AUDIO_LEVEL, {"level": 0.5}),
+            (SpeechEventType.SPEECH_STARTED, {}),
+            (SpeechEventType.TRANSCRIPTION_PARTIAL, {"text": "tu veux"}),
+            (SpeechEventType.TRANSCRIPTION, {"text": "Tu veux boire ?"}),
+            (SpeechEventType.CAPTURE_PAUSED, {}),
+        ]
+        for event_type, data in sequence:
+            emit(event_type, data)
+        received = [await ws.receive_json() for _ in sequence]
+
+    assert [(m["type"], m["data"]) for m in received] == [
+        (str(event_type), data) for event_type, data in sequence
+    ]

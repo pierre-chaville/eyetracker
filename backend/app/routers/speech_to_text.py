@@ -32,26 +32,19 @@ class WebSocketBroadcaster(SpeechEventBroadcaster):
             "data": data,
             "timestamp": datetime.utcnow().isoformat(),
         }
-        logger.info(
-            "Broadcasting speech event",
-            extra={"event_type": event_type, "connections": len(self._connections)},
-        )
         disconnected = set()
         for connection in self._connections.copy():
             try:
                 await connection.send_json(message)
-                logger.debug(
-                    "Sent speech event to WebSocket client",
-                    extra={"event_type": event_type},
-                )
             except Exception:
                 logger.exception("Failed to send speech event", extra={"event_type": event_type})
                 disconnected.add(connection)
-        self._connections.difference_update(disconnected)
-        logger.info(
-            "Active WebSocket connections updated",
-            extra={"connections": len(self._connections)},
-        )
+        if disconnected:
+            self._connections.difference_update(disconnected)
+            logger.info(
+                "Dropped dead speech WebSocket clients",
+                extra={"dropped": len(disconnected), "connections": len(self._connections)},
+            )
 
     async def connect(self, websocket: WebSocket) -> None:
         await websocket.accept()
@@ -68,10 +61,11 @@ def get_broadcaster() -> WebSocketBroadcaster:
     return _broadcaster
 
 
-def get_speech_to_text_manager(
+async def get_speech_to_text_manager(
     broadcaster: WebSocketBroadcaster = Depends(get_broadcaster),
 ) -> SpeechToTextManager:
-    return SpeechToTextManager(broadcaster)
+    # Async so that this runs on the server loop: the audio threads post events to it.
+    return SpeechToTextManager(broadcaster, asyncio.get_running_loop())
 
 
 @router.websocket("/ws/speech-to-text")

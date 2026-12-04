@@ -441,6 +441,18 @@
             </label>
             <label class="flex items-start gap-3">
               <input
+                v-model="config.eye_tracking.capture_sound"
+                type="checkbox"
+                :disabled="!isEditMode"
+                class="mt-1 w-5 h-5 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+              />
+              <span>
+                <span class="block text-sm font-medium text-gray-700 dark:text-gray-300">{{ $t('setup.eyeTracking.captureSound') }}</span>
+                <span class="block text-sm text-gray-500 dark:text-gray-400">{{ $t('setup.eyeTracking.captureSoundDescription') }}</span>
+              </span>
+            </label>
+            <label class="flex items-start gap-3">
+              <input
                 v-model="config.eye_tracking.show_gaze_cursor"
                 type="checkbox"
                 :disabled="!isEditMode"
@@ -1047,6 +1059,7 @@ interface EyeTrackingSettings {
   dwell_grace_ms: number
   selection_cooldown_ms: number
   selection_sound: boolean
+  capture_sound: boolean
   show_gaze_cursor: boolean
 }
 
@@ -1058,6 +1071,7 @@ const DEFAULT_EYE_TRACKING: EyeTrackingSettings = {
   dwell_grace_ms: 250,
   selection_cooldown_ms: 750,
   selection_sound: true,
+  capture_sound: true,
   show_gaze_cursor: false,
 };
 

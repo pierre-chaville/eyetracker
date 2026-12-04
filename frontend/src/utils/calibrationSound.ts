@@ -58,3 +58,23 @@ export function playSelectionSound(): void {
   playNote(ctx, 783.99, t0, 0.09, 0.3)
   playNote(ctx, 1046.5, t0 + 0.06, 0.22, 0.3)
 }
+
+/** Soft rising pair (E5 → A5): the app started capturing what the caregiver says. */
+export function playCaptureStartSound(): void {
+  const ctx = getContext()
+  if (!ctx) return
+  if (ctx.state === 'suspended') void ctx.resume()
+  const t0 = ctx.currentTime + 0.005
+  playNote(ctx, 659.25, t0, 0.08, 0.15)
+  playNote(ctx, 880, t0 + 0.07, 0.12, 0.15)
+}
+
+/** Soft falling pair (A4 → E4), lower than the start: the capture of the sentence ended. */
+export function playCaptureEndSound(): void {
+  const ctx = getContext()
+  if (!ctx) return
+  if (ctx.state === 'suspended') void ctx.resume()
+  const t0 = ctx.currentTime + 0.005
+  playNote(ctx, 440, t0, 0.08, 0.15)
+  playNote(ctx, 329.63, t0 + 0.07, 0.16, 0.15)
+}

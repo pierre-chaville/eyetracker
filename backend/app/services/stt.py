@@ -4,13 +4,54 @@ Handles microphone audio capture and transcription with WebSocket event callback
 """
 from __future__ import annotations
 
+import math
 import threading
 import time
-from typing import Optional, Callable
+from array import array
+from typing import Any, Callable, Optional
 
+from app.types import SpeechEventType
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
+
+SpeechEventCallback = Callable[[SpeechEventType, dict[str, Any]], None]
+
+# Microphone chunks of 100 ms: low latency for Deepgram and a 10 Hz level meter.
+CHUNKS_PER_SECOND = 10
+# Silence Deepgram waits for before it finalizes an utterance (the frontend shows a countdown
+# of the same length: keep `SILENCE_ENDPOINT_MS` in the frontend in step).
+ENDPOINTING_MS = 2000
+# Level meter range: -60 dBFS (quiet room) maps to 0, 0 dBFS (full scale) to 1.
+LEVEL_FLOOR_DB = -60.0
+
+
+def audio_level(chunk: bytes) -> float:
+    """Loudness of a 16-bit little-endian mono PCM chunk, from 0.0 (silence) to 1.0.
+
+    The RMS is converted to dBFS and mapped linearly from `LEVEL_FLOOR_DB` to 0 dBFS, which
+    follows how loud speech sounds better than a raw amplitude would.
+    """
+    samples = array("h")
+    samples.frombytes(chunk[: len(chunk) - len(chunk) % 2])
+    if not samples:
+        return 0.0
+    rms = math.sqrt(sum(s * s for s in samples) / len(samples))
+    if rms < 1:
+        return 0.0
+    db = 20 * math.log10(rms / 32768)
+    return round(min(1.0, max(0.0, (db - LEVEL_FLOOR_DB) / -LEVEL_FLOOR_DB)), 3)
+
+
+def result_event(result: Any) -> Optional[tuple[SpeechEventType, dict[str, Any]]]:
+    """Map a Deepgram result to an event: interim words while speaking, then the final text."""
+    alternatives = result.channel.alternatives
+    text = alternatives[0].transcript if alternatives else ""
+    if not text:
+        return None
+    if result.is_final:
+        return SpeechEventType.TRANSCRIPTION, {"text": text}
+    return SpeechEventType.TRANSCRIPTION_PARTIAL, {"text": text}
 
 try:
     from deepgram import DeepgramClient
@@ -27,19 +68,14 @@ except ImportError as e:
 class SpeechToTextService:
     """Service for handling speech-to-text transcription using Deepgram."""
 
-    def __init__(
-        self,
-        on_speech_started: Optional[Callable] = None,
-        on_transcription: Optional[Callable] = None,
-        on_error: Optional[Callable] = None,
-    ):
+    def __init__(self, on_event: SpeechEventCallback) -> None:
         """
         Initialize the speech-to-text service.
 
         Args:
-            on_speech_started: Callback function called when speech starts (no args)
-            on_transcription: Callback function called with transcribed text (text: str)
-            on_error: Callback function called on error (error: str)
+            on_event: Called from the audio threads with each event and its data:
+                speech_started, transcription_partial / transcription ({"text"}),
+                audio_level ({"level"}), capture_paused / capture_resumed, error ({"error"}).
         """
         if not DEPENDENCIES_AVAILABLE:
             raise ImportError(f"Required dependencies not available: {IMPORT_ERROR}")
@@ -53,9 +89,7 @@ class SpeechToTextService:
                 "DEEPGRAM_API_KEY not found. Set it in .env or environment."
             )
 
-        self.on_speech_started = on_speech_started
-        self.on_transcription = on_transcription
-        self.on_error = on_error
+        self._emit = on_event
 
         self.deepgram = None
         self.dg_connection = None
@@ -69,7 +103,7 @@ class SpeechToTextService:
         self.tts_playing = False
         self._tts_lock = threading.Lock()
 
-        self.CHUNK = 8192
+        self.CHUNK = 16000 // CHUNKS_PER_SECOND
         self.FORMAT = pyaudio.paInt16
         self.CHANNELS = 1
         self.RATE = 16000
@@ -108,15 +142,17 @@ class SpeechToTextService:
                         48000,
                     ]:
                         try:
+                            chunk = sample_rate // CHUNKS_PER_SECOND
                             self.stream = self.audio.open(
                                 format=self.FORMAT,
                                 channels=self.CHANNELS,
                                 rate=sample_rate,
                                 input=True,
                                 input_device_index=device_index,
-                                frames_per_buffer=self.CHUNK,
+                                frames_per_buffer=chunk,
                             )
                             self.RATE = sample_rate
+                            self.CHUNK = chunk
                             break
                         except Exception as e:
                             logger.debug(
@@ -148,7 +184,7 @@ class SpeechToTextService:
                     channels="1",
                     sample_rate=str(self.RATE),
                     interim_results="true",
-                    endpointing="2000",
+                    endpointing=str(ENDPOINTING_MS),
                     vad_events="true",
                 )
                 self.dg_connection_context = self.dg_connection.__enter__()
@@ -185,8 +221,7 @@ class SpeechToTextService:
 
         except Exception as e:
             self.is_active = False
-            if self.on_error:
-                self.on_error(str(e))
+            self._error(str(e))
             raise
 
     def stop(self):
@@ -229,17 +264,22 @@ class SpeechToTextService:
 
         logger.info("STT stopped successfully")
 
+    def _error(self, message: str) -> None:
+        self._emit(SpeechEventType.ERROR, {"error": message})
+
     def _on_message(self, result, **kwargs):
-        """Handle transcription results."""
+        """Handle interim and final transcription results."""
         try:
-            if result.is_final:
-                sentence = result.channel.alternatives[0].transcript
-                if len(sentence) > 0 and self.on_transcription:
-                    logger.info("Transcription: %s", sentence, extra={"text": sentence})
-                    self.on_transcription(sentence)
+            event = result_event(result)
+            if event is None:
+                return
+            event_type, data = event
+            if event_type == SpeechEventType.TRANSCRIPTION:
+                # Length only: the transcript is what the caregiver said (personal data).
+                logger.info("Transcription received", extra={"text_length": len(data["text"])})
+            self._emit(event_type, data)
         except Exception as e:
-            if self.on_error:
-                self.on_error(f"Error in on_message: {e}")
+            self._error(f"Error in on_message: {e}")
 
     def _on_metadata(self, metadata, **kwargs):
         """Handle metadata."""
@@ -247,9 +287,8 @@ class SpeechToTextService:
 
     def _on_speech_started(self, speech_started, **kwargs):
         """Handle speech started event."""
-        if self.on_speech_started:
-            logger.info("Speech started")
-            self.on_speech_started()
+        logger.info("Speech started")
+        self._emit(SpeechEventType.SPEECH_STARTED, {})
 
     def _on_utterance_end(self, utterance_end, **kwargs):
         """Handle utterance end event."""
@@ -257,8 +296,7 @@ class SpeechToTextService:
 
     def _on_error(self, error, **kwargs):
         """Handle errors."""
-        if self.on_error:
-            self.on_error(f"Deepgram error: {error}")
+        self._error(f"Deepgram error: {error}")
 
     def _receive_messages(self):
         """Receive messages from Deepgram in a separate thread."""
@@ -279,8 +317,8 @@ class SpeechToTextService:
                     if hasattr(message, "error") or isinstance(message, Exception):
                         self._on_error(message)
             except Exception as e:
-                if self.running and self.on_error:
-                    self.on_error(f"Error receiving message: {e}")
+                if self.running:
+                    self._error(f"Error receiving message: {e}")
                 break
 
     def _stream_audio(self):
@@ -295,25 +333,28 @@ class SpeechToTextService:
                         tts_is_playing = self.tts_playing
                     if not tts_is_playing and self.dg_connection_context and self.running:
                         self.dg_connection_context.send_media(data)
+                        # Proof for the caregiver that the microphone hears them.
+                        self._emit(SpeechEventType.AUDIO_LEVEL, {"level": audio_level(data)})
                 except Exception as e:
-                    if self.running and self.on_error:
-                        self.on_error(f"Error streaming audio: {e}")
+                    if self.running:
+                        self._error(f"Error streaming audio: {e}")
                     break
         except Exception as e:
-            if self.on_error:
-                self.on_error(f"Error in audio stream: {e}")
+            self._error(f"Error in audio stream: {e}")
 
     def pause_for_tts(self):
         """Pause sending audio frames to Deepgram during TTS playback."""
         with self._tts_lock:
             self.tts_playing = True
         logger.debug("STT paused audio frame transmission for TTS playback")
+        self._emit(SpeechEventType.CAPTURE_PAUSED, {})
 
     def resume_after_tts(self):
         """Resume sending audio frames to Deepgram after TTS playback."""
         with self._tts_lock:
             self.tts_playing = False
         logger.debug("STT resumed audio frame transmission after TTS playback")
+        self._emit(SpeechEventType.CAPTURE_RESUMED, {})
 
 
-__all__ = ["SpeechToTextService"]
+__all__ = ["SpeechToTextService", "SpeechEventCallback", "audio_level", "result_event"]

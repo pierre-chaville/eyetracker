@@ -237,6 +237,8 @@
       "selectionCooldownDescription": "Aucune nouvelle sélection pendant ce délai, pour éviter de choisir deux fois la même case (500 à 1000 ms conseillé).",
       "selectionSound": "Son à la sélection",
       "selectionSoundDescription": "Petit son de confirmation avec l'animation, avant la synthèse vocale.",
+      "captureSound": "Sons quand l'aidant parle",
+      "captureSoundDescription": "Un son doux quand l'application commence à entendre la phrase de l'aidant, et un plus grave quand la phrase se termine. L'utilisateur les entend aussi.",
       "showGazeCursor": "Afficher le curseur du regard",
       "showGazeCursorDescription": "Masqué par défaut : si la calibration est un peu décalée, elle peut suivre le curseur au lieu des cases. Touche G pendant une session pour l'afficher ou le masquer.",
       "dwellTimeRangeError": "Le temps de fixation doit être entre 0.5 et 10.0 secondes"
@@ -476,7 +478,19 @@
     "aacDisplayLabel": "Contenu des cellules",
     "aacTextOnly": "Texte seulement",
     "aacPictograms": "Pictogrammes AAC",
-    "searching": "Recherche..."
+    "searching": "Recherche...",
+    "capture": {
+      "paused": "Micro coupé",
+      "pausedDisconnected": "Micro non connecté",
+      "pausedSpeakingAloud": "Micro en pause pendant que la voix parle",
+      "listening": "À l'écoute — parlez quand vous voulez",
+      "speech": "Je vous entends…",
+      "processing": "Recherche de réponses…",
+      "ready": "Nouvelles réponses prêtes",
+      "silenceCountdown": "La phrase se termine après un court silence",
+      "caregiverSaid": "L'aidant a dit",
+      "gridLocked": "Réponses en pause jusqu'aux nouvelles"
+    }
   },
   "caregivers": {
     "title": "Aidants",

@@ -237,6 +237,8 @@
       "selectionCooldownDescription": "No new selection during this time, so the same cell is not selected twice by accident (500 to 1000 ms recommended).",
       "selectionSound": "Sound on selection",
       "selectionSoundDescription": "Short confirmation sound with the animation, before speech synthesis.",
+      "captureSound": "Sounds when the caregiver speaks",
+      "captureSoundDescription": "A soft tone when the app starts hearing the caregiver's sentence, and a lower one when the sentence ends. The user hears them too.",
       "showGazeCursor": "Show the gaze cursor",
       "showGazeCursorDescription": "Hidden by default: if calibration is slightly off, she may chase the cursor instead of the cells. Key G during a session shows or hides it.",
       "dwellTimeRangeError": "Dwell time must be between 0.5 and 10.0 seconds"
@@ -476,7 +478,19 @@
     "aacDisplayLabel": "Choices in cells",
     "aacTextOnly": "Text only",
     "aacPictograms": "AAC Pictograms",
-    "searching": "Searching..."
+    "searching": "Searching...",
+    "capture": {
+      "paused": "Microphone off",
+      "pausedDisconnected": "Microphone not connected",
+      "pausedSpeakingAloud": "Microphone paused while the voice speaks",
+      "listening": "Listening — speak when ready",
+      "speech": "Hearing you…",
+      "processing": "Thinking of answers…",
+      "ready": "New answers ready",
+      "silenceCountdown": "Sentence ends after a short silence",
+      "caregiverSaid": "Caregiver said",
+      "gridLocked": "Answers paused until the new ones arrive"
+    }
   },
   "caregivers": {
     "title": "Caregivers",

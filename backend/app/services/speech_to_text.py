@@ -1,13 +1,14 @@
 """
 Speech-to-text lifecycle and event broadcasting.
 
-Manages start/stop of the STT service and broadcasts events (speech_started,
-transcription, error) to WebSocket clients via SpeechEventBroadcaster.
+Manages start/stop of the STT service and broadcasts its events (speech_started, interim and
+final transcriptions, audio level, capture paused/resumed, error) to WebSocket clients via a
+SpeechEventBroadcaster.
 """
 from __future__ import annotations
 
 import asyncio
-from typing import Callable, Optional, Protocol, Tuple
+from typing import Any, Optional, Protocol
 
 from app.schemas import MessageResponse, SpeechToTextStatusResponse
 from app.types import SpeechEventType
@@ -16,10 +17,12 @@ from app.utils.logging import get_logger
 
 logger = get_logger()
 
-from app.services.stt import SpeechToTextService
+from app.services.stt import SpeechEventCallback, SpeechToTextService
 
 _speech_to_text_service: Optional[SpeechToTextService] = None
-_event_loop: Optional[asyncio.AbstractEventLoop] = None
+
+# Frequent events, logged at debug level only.
+_STREAM_EVENTS = (SpeechEventType.AUDIO_LEVEL, SpeechEventType.TRANSCRIPTION_PARTIAL)
 
 
 class SpeechEventBroadcaster(Protocol):
@@ -33,75 +36,32 @@ class SpeechEventBroadcaster(Protocol):
         """Broadcast speech events."""
 
 
-def get_event_loop() -> asyncio.AbstractEventLoop:
-    """Get or create event loop for broadcasting events."""
-    global _event_loop
-    if _event_loop is None or _event_loop.is_closed():
-        try:
-            _event_loop = asyncio.get_event_loop()
-        except RuntimeError:
-            _event_loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(_event_loop)
-    return _event_loop
-
-
-def create_speech_callbacks(
+def create_speech_event_callback(
     broadcaster: SpeechEventBroadcaster,
-) -> Tuple[Callable[[], None], Callable[[str], None], Callable[[str], None]]:
-    """Create callbacks for speech events."""
+    loop: asyncio.AbstractEventLoop,
+) -> SpeechEventCallback:
+    """Return the callback the audio threads call for each speech event.
 
-    def on_speech_started() -> None:
-        logger.info("Speech started callback invoked")
+    Args:
+        broadcaster: Delivers events to the WebSocket clients.
+        loop: The server's event loop, which owns the WebSocket connections. Events are
+            scheduled on it from any thread and never wait for delivery.
+    """
+
+    def on_event(event_type: SpeechEventType, data: dict[str, Any]) -> None:
+        if event_type == SpeechEventType.ERROR:
+            logger.warning("Speech-to-text error: %s", data.get("error"))
+        elif event_type not in _STREAM_EVENTS:
+            logger.info("Speech event", extra={"event_type": str(event_type)})
+        if loop.is_closed():
+            logger.debug("Speech event dropped, event loop closed: %s", event_type)
+            return
         try:
-            loop = get_event_loop()
-            if loop.is_running():
-                asyncio.run_coroutine_threadsafe(
-                    broadcaster.broadcast(SpeechEventType.SPEECH_STARTED, {}), loop
-                )
-            else:
-                loop.run_until_complete(
-                    broadcaster.broadcast(SpeechEventType.SPEECH_STARTED, {})
-                )
-        except Exception:
-            logger.exception("Error handling speech started callback")
+            asyncio.run_coroutine_threadsafe(broadcaster.broadcast(event_type, data), loop)
+        except RuntimeError:
+            logger.exception("Could not schedule speech event %s", event_type)
 
-    def on_transcription(text: str) -> None:
-        logger.info("Transcription callback invoked", extra={"text_length": len(text)})
-        try:
-            loop = get_event_loop()
-            if loop.is_running():
-                asyncio.run_coroutine_threadsafe(
-                    broadcaster.broadcast(
-                        SpeechEventType.TRANSCRIPTION, {"text": text}
-                    ),
-                    loop,
-                )
-            else:
-                loop.run_until_complete(
-                    broadcaster.broadcast(
-                        SpeechEventType.TRANSCRIPTION, {"text": text}
-                    )
-                )
-        except Exception:
-            logger.exception("Error handling transcription callback")
-
-    def on_speech_error(error: str) -> None:
-        logger.warning(f"Speech-to-text error callback: {error}", extra={"error": error})
-        try:
-            loop = get_event_loop()
-            if loop.is_running():
-                asyncio.run_coroutine_threadsafe(
-                    broadcaster.broadcast(SpeechEventType.ERROR, {"error": error}),
-                    loop,
-                )
-            else:
-                loop.run_until_complete(
-                    broadcaster.broadcast(SpeechEventType.ERROR, {"error": error})
-                )
-        except Exception:
-            logger.exception("Error handling speech-to-text error callback")
-
-    return on_speech_started, on_transcription, on_speech_error
+    return on_event
 
 
 def get_current_speech_to_text_service() -> Optional[SpeechToTextService]:
@@ -112,8 +72,13 @@ def get_current_speech_to_text_service() -> Optional[SpeechToTextService]:
 class SpeechToTextManager:
     """Service for speech-to-text lifecycle management."""
 
-    def __init__(self, broadcaster: SpeechEventBroadcaster) -> None:
+    def __init__(
+        self,
+        broadcaster: SpeechEventBroadcaster,
+        loop: asyncio.AbstractEventLoop,
+    ) -> None:
         self._broadcaster = broadcaster
+        self._loop = loop
 
     def start(self) -> MessageResponse:
         global _speech_to_text_service
@@ -126,13 +91,8 @@ class SpeechToTextManager:
             return MessageResponse(success=True, message="Speech-to-text is already active")
         try:
             logger.info("Creating SpeechToTextService")
-            on_speech_started, on_transcription, on_speech_error = create_speech_callbacks(
-                self._broadcaster
-            )
             _speech_to_text_service = SpeechToTextService(
-                on_speech_started=on_speech_started,
-                on_transcription=on_transcription,
-                on_error=on_speech_error,
+                on_event=create_speech_event_callback(self._broadcaster, self._loop),
             )
             logger.info("Starting speech-to-text service")
             _speech_to_text_service.start(language="fr", model="nova-2")
